@@ -1,0 +1,224 @@
+lcoy-retention-mail:
+  admin:
+    settings:
+      # -- 分组标题 ------------------------------------------------------------
+      group_inactive_label: 召回邮件
+      group_digest_label: 每周周报
+      group_rate_label: 发送限制
+      # -- 召回（唤回）邮件 ----------------------------------------------------
+      inactive_enabled_label: 向不活跃用户发送召回邮件
+      inactive_enabled_help: "超过下方阈值未登录的用户将收到一封召回邀请。由调度器驱动，未开启时不发送任何邮件。"
+      inactive_days_threshold_label: 不活跃阈值（天）
+      inactive_days_threshold_help: "用户上次访问早于该天数即视为不活跃。该值同时也是召回周期：发送一次召回后，同一用户需再等一个完整周期才会再次收到。默认 30。"
+      inactive_subject_label: 召回邮件主题
+      inactive_subject_help: "留空使用翻译默认值。可用占位符：{username} {forum_title} {forum_url} {login_url}"
+      inactive_body_html_label: 召回邮件正文（HTML）
+      inactive_body_html_help: "邮件的完整 HTML 文档；只支持内联样式，邮件客户端会剥离 style 标签块。留空使用翻译默认值。可用占位符：{username} {forum_title} {forum_url} {login_url} {unsubscribe_url}；{theme_color} 为站点主题色，{theme_color_contrast} 是其加深版（用作按钮底色时白字更清晰）。"
+      inactive_exclude_groups_label: 排除用户组
+      inactive_exclude_groups_help: "逗号分隔的用户组 ID（如 1,3），组内成员无论活跃与否都不会收到召回邮件。"
+      inactive_min_registered_days_label: 最低注册天数
+      inactive_min_registered_days_help: "刚注册的用户不算「不活跃」——跳过注册时间早于该天数的用户。默认 7。"
+      # -- 每周周报 ------------------------------------------------------------
+      digest_enabled_label: 启用每周周报
+      digest_enabled_help: "订阅用户每周收到一封论坛摘要邮件。开启后，每个用户的账户设置页会出现订阅开关。"
+      digest_send_day_label: 发送日
+      digest_send_day_help: "每周该日在下方时刻发送周报。修改后下一次运行即生效，无需调整 cron。"
+      digest_send_hour_label: 发送小时（0-23）
+      digest_send_hour_help: "服务器时区的时间。若当次未发送（站点停机、配额用尽），本周内会尽快补发。"
+      digest_subject_label: 周报主题
+      digest_subject_help: "留空使用翻译默认值。可用占位符：{username} {forum_title} {forum_url} {login_url}"
+      digest_intro_html_label: 周报导语（HTML）
+      digest_intro_html_help: "显示在问候语与内容区块之间。留空使用翻译默认值。可用占位符：{username} {forum_title} {forum_url} {login_url} {unsubscribe_url}"
+      digest_footer_html_label: 周报页脚（HTML）
+      digest_footer_html_help: "显示在内容区块之后、退订行之前。留空使用翻译默认值。可用占位符：{username} {forum_title} {forum_url} {login_url} {unsubscribe_url}"
+      digest_sections_label: 周报内容区块
+      digest_sections_help: "选择要包含的内容块。收件人只能看到游客可见的内容——隐藏或受限的讨论绝不会出现。"
+      digest_max_discussions_label: 每个区块的讨论数
+      digest_max_discussions_help: "「新讨论」与「活跃讨论」区块最多列出的讨论数量。默认 8。"
+      digest_default_opt_in_label: 默认订阅周报
+      digest_default_opt_in_help: "开启时，所有未主动退出的用户默认收到周报；关闭时，仅主动订阅的用户收到。之后的修改只影响未做过明确选择的用户。"
+      # -- 共享发送限制 --------------------------------------------------------
+      rate_batch_size_label: 每批数量
+      rate_batch_size_help: "每批最多发送的邮件数。发送一批后等待下方暂停时长，再重新核算配额继续。默认 20。"
+      rate_seconds_between_batches_label: 批间暂停（秒）
+      rate_seconds_between_batches_help: "同一次发送任务内两批之间的间隔，保护 SMTP 连接与服务商限制。默认 15。"
+      rate_max_per_minute_label: 每分钟上限
+      rate_max_per_minute_help: "任意连续 60 秒内的最大发信量，两个任务合并计算。0 表示不限。默认 60。"
+      rate_max_per_hour_label: 每小时上限
+      rate_max_per_hour_help: "任意连续一小时内的最大发信量，两个任务合并计算。0 表示不限。"
+      rate_max_per_day_label: 每天上限
+      rate_max_per_day_help: "任意连续一天内的最大发信量，两个任务合并计算。0 表示不限。"
+      # -- 下拉选项文案 --------------------------------------------------------
+      day_0: 周日
+      day_1: 周一
+      day_2: 周二
+      day_3: 周三
+      day_4: 周四
+      day_5: 周五
+      day_6: 周六
+      section_followed_discussions: 关注的主题
+      section_active_discussions: 活跃讨论
+      section_interactions: 我的互动
+      section_stats: 社区统计
+
+    reports:
+      history_title: 发送历史
+      history_help: "每一次发送尝试，最新的在前——成功与失败都在这里。可直接在某一行取消该用户的这类推送；已发生的记录保持不变。"
+      history_total: "{count} 条记录"
+      history_empty: 还没有发送记录。
+      filter_all_campaigns: 全部活动
+      filter_all_status: 全部状态
+      campaign_inactive: 召回邮件
+      campaign_digest: 每周周报
+      status_sent: 已发送
+      status_failed: 失败
+      col_time: 时间
+      col_campaign: 活动
+      col_recipient: 收件人
+      col_status: 状态
+      col_actions: 操作
+      cancel_user: 取消该用户推送
+      cancelled: 该用户不再接收这类邮件。
+      cancelled_state: 已取消
+      restored: 该用户已恢复接收这类邮件。
+      loading: 加载中…
+      load_failed: 数据加载失败，请刷新页面重试。
+      prev_page: 上一页
+      next_page: 下一页
+      page_of: "第 {page} / {total} 页"
+      audience_title: 预计推送人群
+      audience_help: "下一次运行会发给谁——数据直接取自发送时使用的同一份资格查询，不是估算。在这里取消某人后，他会立即从名单中消失。"
+      audience_empty: 当前没有待发送的收件人。
+      due_count: "{count} 人待发送"
+      next_send: "下次运行：{time}"
+      enabled_on: 已启用
+      enabled_off: 未启用
+      campaign_disabled_hint: 该活动当前未启用，即使下面这些人符合条件也不会发送。
+      col_joined: 注册时间
+      col_last_seen: 最后访问
+      col_scope: 已取消
+      cancel_inactive: 取消召回
+      cancel_digest: 取消周报
+      restore_inactive: 恢复召回
+      restore_digest: 恢复周报
+      suppressed_title: 已取消接收的收件人
+      suppressed_help: "被排除在一类或两类邮件之外的收件人。恢复后该类邮件立即重新对其生效。"
+      suppressed_empty: 暂无被取消的收件人。
+
+  forum:
+    digest_toggle_label: 论坛每周周报
+    digest_toggle_help: "每周收到一封邮件，汇总新讨论、活跃讨论、新成员与社区统计。"
+    digest_toggle_saved: 偏好已更新。
+
+  mail:
+    inactive:
+      subject_default: "{forum_title} 想你了！"
+      text_default: |-
+        {username}，你好：
+
+        好一阵子没在 {forum_title} 见到你了——新的讨论、回复和成员都在等你回来看看。
+
+        回来逛逛：{login_url}
+
+        退订此类邮件：
+        {unsubscribe_url}
+      body_default: |-
+        <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+        <html xmlns="http://www.w3.org/1999/xhtml">
+        <head>
+        <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="x-apple-disable-message-reformatting">
+        <meta name="color-scheme" content="light">
+        <meta name="supported-color-schemes" content="light">
+        <title>{forum_title}</title>
+        </head>
+        <body style="margin:0;padding:0;width:100%;background-color:#f5f6f7;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
+        <div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;color:#f5f6f7;font-size:1px;line-height:1px;mso-hide:all;">{forum_title} 有了新动态，回来看看大家在聊什么。</div>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f5f6f7;border-collapse:collapse;">
+            <tr>
+                <td align="center" style="padding:28px 12px;">
+                    <!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background-color:#ffffff;border:1px solid #e6e8eb;border-radius:6px;border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;">
+                        <tr>
+                            <td style="height:3px;background-color:{theme_color};font-size:0;line-height:0;">&nbsp;</td>
+                        </tr>
+                        <tr>
+                            <td style="padding:24px 30px 0;">
+                                <a href="{forum_url}" style="font-size:15px;line-height:1.4;font-weight:600;color:{theme_color};text-decoration:none;">{forum_title}</a>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td style="padding:12px 30px 0;">
+                                <div style="font-size:24px;line-height:1.4;font-weight:700;color:#1a1a1a;letter-spacing:-.01em;">好久不见，{username}</div>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td style="padding:16px 30px 0;font-size:16px;line-height:1.75;color:#333333;">
+                                <p style="margin:0 0 16px;">好一阵子没在 {forum_title} 见到你了。</p>
+                                <p style="margin:0;">新的讨论、回复和成员都在等你回来看看。</p>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td style="padding:26px 30px 30px;">
+                                <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+                                    <tr>
+                                        <td style="background-color:{theme_color_contrast};border-radius:5px;">
+                                            <a href="{login_url}" style="display:inline-block;padding:12px 24px;font-size:15px;line-height:1.2;font-weight:600;color:#ffffff;text-decoration:none;">立即登录</a>
+                                        </td>
+                                    </tr>
+                                </table>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td style="padding:18px 30px;border-top:1px solid #eceef1;font-size:12px;line-height:1.8;color:#6b7280;">
+                                你收到这封邮件，是因为你曾在 {forum_title} 注册过账号。<br>
+                                <a href="{forum_url}" style="color:#6b7280;text-decoration:none;">{forum_url}</a> &middot;
+                                <a href="{unsubscribe_url}" style="color:#6b7280;text-decoration:underline;">退订此类邮件</a>
+                            </td>
+                        </tr>
+                    </table>
+                    <!--[if mso]></td></tr></table><![endif]-->
+                </td>
+            </tr>
+        </table>
+        </body>
+        </html>
+    digest:
+      subject_default: "来自 {forum_title} 的每周周报"
+      intro_default: '<p style="margin:0 0 14px;">这是 {forum_title} 过去一周的动态。</p>'
+      footer_default: '<p style="margin:0;">我们论坛见！</p>'
+      footer_reason: "你收到这封邮件，是因为你订阅了 {forum_title} 的每周周报。"
+      digest_header: "每周周报 · {range}"
+      greeting: "{username}，你好："
+      section_followed_discussions: 关注的主题
+      section_active_discussions: 活跃讨论
+      section_interactions: 本周互动
+      section_stats: 本周数据
+      stat_likes_received: 收到赞
+      stat_new_followers: 新增关注
+      empty_followed: 你关注的主题本周没有新回复。
+      empty_discussions: 本周暂无内容。
+      by: 由
+      replies: 条回复
+      deleted_user: 已注销用户
+      stat_discussions: 新讨论
+      stat_replies: 新回复
+      stat_members: 新成员
+      stat_active_users: 活跃用户
+      unsubscribe_link: 退订每周周报
+      visit_link: 访问论坛
+    unsubscribe:
+      title: 退订
+      campaign_inactive: 召回邮件
+      campaign_digest: 每周周报
+      confirm_message: "你正在申请退订 {forumTitle} 发送的{campaign}。"
+      immediate_helptext: 确认后将立即退订。
+      confirm_button: 确认退订
+      done_title: 已退订
+      done_message: "你已成功退订{campaign}。如果想重新接收，可以前往[个人设置]({settingsLink})调整。"
+      invalid_title: 链接已失效
+      invalid_message: "该退订链接无效或已过期。如需调整邮件偏好，请前往[个人设置]({settingsLink})查看。"
+      manage_settings: 邮件偏好设置
+      return_to_forum: 返回 {forumTitle}

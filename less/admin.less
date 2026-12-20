@@ -1,0 +1,267 @@
+//
+// Admin frontend styles for the Retention Mail extension.
+// Scoped to this extension's settings page so it never leaks into core admin
+// pages, while keeping the form compact and aligned with Flarum's UI.
+// ---------------------------------------------------------------------------
+
+.lcoy-retention-mail-Page {
+  .RetentionMailSettings-heading {
+    width: 100%;
+    margin: 20px 0 0;
+    padding: 14px 0 6px;
+    border-top: 1px solid var(--control-bg);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text-color);
+  }
+
+  .ExtensionPage-settings .Form {
+    --gap: 14px;
+
+    > .RetentionMailSettings-heading:first-child {
+      margin-top: 0;
+      padding-top: 0;
+      border-top: 0;
+    }
+
+    .Form-group {
+      gap: 5px;
+    }
+
+    .Form-group > label {
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+
+    .helpText {
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    // Number inputs only hold small integers; the default 400px width makes
+    // the settings page look bloated.
+    input[type='number'].FormControl {
+      max-width: 180px;
+    }
+
+    // Compact HTML template editors instead of huge full-width boxes.
+    textarea.FormControl {
+      width: 100%;
+      max-width: 600px;
+      min-height: 76px;
+      max-height: 300px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+      font-size: 12px;
+      line-height: 1.55;
+      resize: vertical;
+    }
+
+    // Match the compact switch styling used across the site admin.
+    .Checkbox--switch {
+      --left-pad: 52px;
+      margin: 0;
+      padding-left: var(--left-pad);
+      font-size: 13.5px;
+      font-weight: 600;
+      line-height: 22px;
+
+      input[type='checkbox'] {
+        top: -2px;
+        width: 40px;
+        height: 22px;
+      }
+
+      .Checkbox-display {
+        width: 40px;
+        height: 22px;
+        margin-top: 0;
+        padding: 2px;
+        border-radius: 11px;
+
+        &:before {
+          top: 2px;
+          left: 2px;
+          width: 18px;
+          height: 18px;
+          border-radius: 9px;
+          transform: none;
+        }
+      }
+
+      &.on .Checkbox-display:before {
+        left: 20px;
+        transform: none;
+      }
+    }
+  }
+
+  // -- 发送历史 / 预计推送人群 ------------------------------------------------
+  .RetentionMailReports {
+    width: 100%;
+    margin-top: 20px;
+    padding-top: 14px;
+    border-top: 1px solid var(--control-bg);
+
+    .helpText {
+      margin: 0 0 10px;
+    }
+  }
+
+  .RetentionMailReports-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 12px;
+
+    select.FormControl {
+      width: auto;
+      min-width: 150px;
+      max-width: 220px;
+    }
+  }
+
+  .RetentionMailReports-count,
+  .RetentionMailReports-next {
+    font-size: 12px;
+    color: var(--muted-color);
+  }
+
+  .RetentionMailReports-empty {
+    padding: 14px;
+    border-radius: var(--border-radius);
+    background: var(--control-bg);
+    font-size: 13px;
+    color: var(--muted-color);
+  }
+
+  .RetentionMailReports-card {
+    margin-bottom: 16px;
+
+    &:last-child {
+      margin-bottom: 0;
+    }
+  }
+
+  .RetentionMailReports-cardHead {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 8px;
+    font-size: 13.5px;
+  }
+
+  .RetentionMailReports-scroll {
+    overflow-x: auto;
+    border: 1px solid var(--control-bg);
+    border-radius: var(--border-radius);
+  }
+
+  .RetentionMailTable {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+
+    th,
+    td {
+      padding: 8px 10px;
+      text-align: left;
+      vertical-align: top;
+      border-bottom: 1px solid var(--control-bg);
+    }
+
+    th {
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      color: var(--muted-color);
+      background: var(--control-bg);
+      white-space: nowrap;
+    }
+
+    tbody tr:last-child td {
+      border-bottom: 0;
+    }
+  }
+
+  .RetentionMailTable-time {
+    white-space: nowrap;
+    color: var(--muted-color);
+  }
+
+  .RetentionMailTable-name {
+    font-weight: 600;
+  }
+
+  .RetentionMailTable-email {
+    font-size: 12px;
+    color: var(--muted-color);
+    word-break: break-all;
+  }
+
+  .RetentionMailTable-error {
+    max-width: 320px;
+    margin-top: 3px;
+    font-size: 11.5px;
+    color: var(--error-color);
+    word-break: break-word;
+  }
+
+  .RetentionMailTable-cancel {
+    color: var(--error-color);
+  }
+
+  .RetentionMailTable-cancelState {
+    font-size: 12px;
+    color: var(--muted-color);
+  }
+
+  .RetentionMailBadge {
+    display: inline-block;
+    margin-right: 4px;
+    padding: 1px 7px;
+    border-radius: 9px;
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    color: var(--muted-color);
+    background: var(--control-bg);
+
+    &--inactive {
+      color: #2c7a7b;
+      background: fade(#2c7a7b, 14%);
+    }
+
+    &--digest {
+      color: #4a5568;
+      background: fade(#4a5568, 14%);
+    }
+
+    &--sent {
+      color: #2f855a;
+      background: fade(#2f855a, 14%);
+    }
+
+    &--failed {
+      color: #c53030;
+      background: fade(#c53030, 14%);
+    }
+
+    &--off {
+      color: #718096;
+      background: fade(#a0aec0, 20%);
+    }
+  }
+
+  .RetentionMailReports-pagination {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    justify-content: flex-end;
+    margin-top: 10px;
+    font-size: 12px;
+    color: var(--muted-color);
+  }
+}

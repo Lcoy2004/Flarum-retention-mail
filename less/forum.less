@@ -1,0 +1,52 @@
+//
+// Forum frontend styles for the Retention Mail extension.
+// ---------------------------------------------------------------------------
+
+// Compact switch for the weekly digest preference on the account settings
+// page, so it sits comfortably with Flarum's notification controls.
+.RetentionMailDigestToggle.Checkbox--switch {
+  --left-pad: 50px;
+  margin: 2px 0 0;
+  padding-left: var(--left-pad);
+  font-weight: 600;
+  line-height: 22px;
+
+  input[type='checkbox'] {
+    top: -2px;
+    width: 38px;
+    height: 22px;
+  }
+
+  .Checkbox-display {
+    width: 38px;
+    height: 22px;
+    margin-top: 0;
+    padding: 2px;
+    border-radius: 11px;
+
+    &:before {
+      top: 2px;
+      left: 2px;
+      width: 18px;
+      height: 18px;
+      border-radius: 9px;
+      // Site theme positions the thumb with translateX; reset it so the
+      // smaller thumb stays inside the pill instead of overflowing over text.
+      transform: none;
+    }
+  }
+
+  &.on .Checkbox-display:before {
+    left: 18px;
+    transform: none;
+  }
+
+  .helpText {
+    display: block;
+    margin-top: 2px;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.5;
+    color: var(--muted-color);
+  }
+}

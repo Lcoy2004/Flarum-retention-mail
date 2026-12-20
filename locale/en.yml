@@ -1,0 +1,224 @@
+lcoy-retention-mail:
+  admin:
+    settings:
+      # -- Section headings -----------------------------------------------------
+      group_inactive_label: Win-back emails
+      group_digest_label: Weekly digest
+      group_rate_label: Sending limits
+      # -- Inactive (win-back) campaign ------------------------------------
+      inactive_enabled_label: Send win-back emails to inactive users
+      inactive_enabled_help: "Users who have not been seen for longer than the threshold below receive an invitation to come back. Runs on the scheduler; nothing is sent until this is on."
+      inactive_days_threshold_label: Inactivity threshold (days)
+      inactive_days_threshold_help: "A user counts as inactive when their last visit is older than this. The same span is also the win-back cycle: after a reminder, the user is left alone for another full period. (default: 30)"
+      inactive_subject_label: Win-back email subject
+      inactive_subject_help: "Leave empty to use the translated default. Placeholders: {username} {forum_title} {forum_url} {login_url}"
+      inactive_body_html_label: Win-back email body (HTML)
+      inactive_body_html_help: "The full HTML document of the email; inline styles only, mail clients strip style blocks. Leave empty to use the translated default. Placeholders: {username} {forum_title} {forum_url} {login_url} {unsubscribe_url}; {theme_color} is the forum's theme colour and {theme_color_contrast} its darkened variant (keeps white text legible on button backgrounds)."
+      inactive_exclude_groups_label: Excluded groups
+      inactive_exclude_groups_help: "Comma-separated group IDs (e.g. 1,3) whose members never receive win-back emails, regardless of activity."
+      inactive_min_registered_days_label: Minimum account age (days)
+      inactive_min_registered_days_help: "Freshly registered users are not yet 'inactive' — skip anyone younger than this. (default: 7)"
+      # -- Weekly digest ------------------------------------------------------
+      digest_enabled_label: Send the weekly digest
+      digest_enabled_help: "Subscribed users receive one weekly email summarising the forum. The account settings page gains a subscription switch for every user when this is on."
+      digest_send_day_label: Send day
+      digest_send_day_help: "The digest is dispatched every week on this day, at the time below. Changing it takes effect on the very next run — no cron changes needed."
+      digest_send_hour_label: Send hour (0-23)
+      digest_send_hour_help: "Server time (see the timezone of your hosting). If a run is missed (site down, quota spent), the digest is sent as soon as possible within the same week."
+      digest_subject_label: Digest subject
+      digest_subject_help: "Leave empty to use the translated default. Placeholders: {username} {forum_title} {forum_url} {login_url}"
+      digest_intro_html_label: Digest intro (HTML)
+      digest_intro_html_help: "Shown between the greeting and the content sections. Leave empty to use the translated default. Placeholders: {username} {forum_title} {forum_url} {login_url} {unsubscribe_url}"
+      digest_footer_html_label: Digest footer (HTML)
+      digest_footer_html_help: "Shown after the content sections, above the unsubscribe line. Leave empty to use the translated default. Placeholders: {username} {forum_title} {forum_url} {login_url} {unsubscribe_url}"
+      digest_sections_label: Digest sections
+      digest_sections_help: "Which content blocks to include. Each recipient only ever sees content a guest could see — hidden or restricted discussions never appear."
+      digest_max_discussions_label: Discussions per section
+      digest_max_discussions_help: "How many discussions to list at most in the new and active sections. (default: 8)"
+      digest_default_opt_in_label: Subscribe users by default
+      digest_default_opt_in_help: "When on, every user receives the digest unless they opt out in their account settings. When off, only users who actively subscribe do. Later changes apply to users who have not made an explicit choice."
+      # -- Shared sending limits ----------------------------------------------
+      rate_batch_size_label: Batch size
+      rate_batch_size_help: "Maximum emails sent per batch. One batch goes out, then the executor waits the pause below before re-checking the quotas and continuing. (default: 20)"
+      rate_seconds_between_batches_label: Pause between batches (seconds)
+      rate_seconds_between_batches_help: "Pacing between batches within one sending run. Keeps SMTP connections and provider limits comfortable. (default: 15)"
+      rate_max_per_minute_label: Max per minute
+      rate_max_per_minute_help: "Hard cap on emails in any rolling 60-second window, across both campaigns combined. 0 = unlimited. (default: 60)"
+      rate_max_per_hour_label: Max per hour
+      rate_max_per_hour_help: "Hard cap on emails in any rolling hour, across both campaigns combined. 0 = unlimited."
+      rate_max_per_day_label: Max per day
+      rate_max_per_day_help: "Hard cap on emails in any rolling day, across both campaigns combined. 0 = unlimited."
+      # -- Select option labels ------------------------------------------------
+      day_0: Sunday
+      day_1: Monday
+      day_2: Tuesday
+      day_3: Wednesday
+      day_4: Thursday
+      day_5: Friday
+      day_6: Saturday
+      section_followed_discussions: Followed discussions
+      section_active_discussions: Active discussions
+      section_interactions: My interactions
+      section_stats: Community stats
+
+    reports:
+      history_title: Sending history
+      history_help: "Every attempt, newest first — successful and failed. Cancel a recipient straight from a row to stop that mailing for them; the past records stay as they are."
+      history_total: "{count} records"
+      history_empty: Nothing has been sent yet.
+      filter_all_campaigns: All campaigns
+      filter_all_status: All statuses
+      campaign_inactive: Win-back
+      campaign_digest: Weekly digest
+      status_sent: Sent
+      status_failed: Failed
+      col_time: Time
+      col_campaign: Campaign
+      col_recipient: Recipient
+      col_status: Status
+      col_actions: Actions
+      cancel_user: Cancel for this user
+      cancelled: That recipient will no longer receive this mailing.
+      cancelled_state: Cancelled
+      restored: That recipient will receive this mailing again.
+      loading: Loading…
+      load_failed: Could not load the data. Please reload the page.
+      prev_page: Previous
+      next_page: Next
+      page_of: "Page {page} / {total}"
+      audience_title: Upcoming recipients
+      audience_help: "Who the next run would mail, taken from the same eligibility query the sender uses — not an estimate. Cancel anyone here and they disappear from the list immediately."
+      audience_empty: No recipients due right now.
+      due_count: "{count} due"
+      next_send: "Next run: {time}"
+      enabled_on: On
+      enabled_off: Off
+      campaign_disabled_hint: This campaign is switched off, so nothing will be sent even though these recipients currently qualify.
+      col_joined: Joined
+      col_last_seen: Last seen
+      col_scope: Cancelled
+      cancel_inactive: Cancel win-back
+      cancel_digest: Cancel digest
+      restore_inactive: Restore win-back
+      restore_digest: Restore digest
+      suppressed_title: Cancelled recipients
+      suppressed_help: "Recipients left out of one or both mailings. Restoring re-enables that mailing right away."
+      suppressed_empty: Nobody has been cancelled.
+
+  forum:
+    digest_toggle_label: Weekly forum digest
+    digest_toggle_help: Receive one email per week with new and active discussions, new members and community stats.
+    digest_toggle_saved: Preferences updated.
+
+  mail:
+    inactive:
+      subject_default: "We miss you at {forum_title}!"
+      text_default: |-
+        Hi {username},
+
+        It's been a while since your last visit to {forum_title} — new discussions, replies and members are waiting for you.
+
+        Come back and catch up: {login_url}
+
+        Unsubscribe from these emails:
+        {unsubscribe_url}
+      body_default: |-
+        <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+        <html xmlns="http://www.w3.org/1999/xhtml">
+        <head>
+        <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="x-apple-disable-message-reformatting">
+        <meta name="color-scheme" content="light">
+        <meta name="supported-color-schemes" content="light">
+        <title>{forum_title}</title>
+        </head>
+        <body style="margin:0;padding:0;width:100%;background-color:#f5f6f7;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
+        <div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;color:#f5f6f7;font-size:1px;line-height:1px;mso-hide:all;">{forum_title} has news waiting — come and see what everyone is talking about.</div>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f5f6f7;border-collapse:collapse;">
+            <tr>
+                <td align="center" style="padding:28px 12px;">
+                    <!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background-color:#ffffff;border:1px solid #e6e8eb;border-radius:6px;border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;">
+                        <tr>
+                            <td style="height:3px;background-color:{theme_color};font-size:0;line-height:0;">&nbsp;</td>
+                        </tr>
+                        <tr>
+                            <td style="padding:24px 30px 0;">
+                                <a href="{forum_url}" style="font-size:15px;line-height:1.4;font-weight:600;color:{theme_color};text-decoration:none;">{forum_title}</a>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td style="padding:12px 30px 0;">
+                                <div style="font-size:24px;line-height:1.4;font-weight:700;color:#1a1a1a;letter-spacing:-.01em;">We miss you, {username}</div>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td style="padding:16px 30px 0;font-size:16px;line-height:1.75;color:#333333;">
+                                <p style="margin:0 0 16px;">It has been a while since your last visit to {forum_title}.</p>
+                                <p style="margin:0;">New discussions, replies and members are waiting for you.</p>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td style="padding:26px 30px 30px;">
+                                <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+                                    <tr>
+                                        <td style="background-color:{theme_color_contrast};border-radius:5px;">
+                                            <a href="{login_url}" style="display:inline-block;padding:12px 24px;font-size:15px;line-height:1.2;font-weight:600;color:#ffffff;text-decoration:none;">Sign in</a>
+                                        </td>
+                                    </tr>
+                                </table>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td style="padding:18px 30px;border-top:1px solid #eceef1;font-size:12px;line-height:1.8;color:#6b7280;">
+                                You are receiving this because you registered on {forum_title}.<br>
+                                <a href="{forum_url}" style="color:#6b7280;text-decoration:none;">{forum_url}</a> &middot;
+                                <a href="{unsubscribe_url}" style="color:#6b7280;text-decoration:underline;">Unsubscribe from these emails</a>
+                            </td>
+                        </tr>
+                    </table>
+                    <!--[if mso]></td></tr></table><![endif]-->
+                </td>
+            </tr>
+        </table>
+        </body>
+        </html>
+    digest:
+      subject_default: "Your weekly digest from {forum_title}"
+      intro_default: '<p style="margin:0 0 14px;">Here is what happened on {forum_title} in the last week.</p>'
+      footer_default: '<p style="margin:0;">See you on the forum!</p>'
+      footer_reason: "You are receiving this because you subscribed to the weekly digest from {forum_title}."
+      digest_header: "Weekly digest · {range}"
+      greeting: "Hi {username},"
+      section_followed_discussions: Followed discussions
+      section_active_discussions: Active discussions
+      section_interactions: Your week in numbers
+      section_stats: This week in numbers
+      stat_likes_received: Likes received
+      stat_new_followers: New followers
+      empty_followed: No new replies in the discussions you follow this week.
+      empty_discussions: Nothing to show this week.
+      by: by
+      replies: replies
+      deleted_user: a deleted user
+      stat_discussions: New discussions
+      stat_replies: New replies
+      stat_members: New members
+      stat_active_users: Active members
+      unsubscribe_link: Unsubscribe from the weekly digest
+      visit_link: Visit the forum
+    unsubscribe:
+      title: Unsubscribe
+      campaign_inactive: win-back emails
+      campaign_digest: the weekly digest
+      confirm_message: 'You have requested to unsubscribe from {campaign} sent by {forumTitle}.'
+      immediate_helptext: You will be immediately unsubscribed once you confirm.
+      confirm_button: Confirm unsubscribe
+      done_title: Unsubscribed
+      done_message: "You have been unsubscribed from {campaign}. If you'd like to receive them again, [update your settings]({settingsLink})."
+      invalid_title: Link no longer valid
+      invalid_message: "This unsubscribe link is invalid or has expired. To change your email preferences, [check your settings]({settingsLink})."
+      manage_settings: Email preferences
+      return_to_forum: Back to {forumTitle}

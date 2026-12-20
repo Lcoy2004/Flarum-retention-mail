@@ -1,0 +1,37 @@
+{
+  // Use Flarum's tsconfig as a starting point.
+  "extends": "flarum-tsconfig",
+  // This will match all .ts, .tsx, .d.ts, .js, .jsx files in your `src`
+  // folder and also tells your TypeScript server to read core's global
+  // typings for access to `dayjs` and `$` in the global namespace.
+  //
+  // Core's typings are looked up through the extension's own Composer tree
+  // first, then through the site's. The first entry is what a plain clone (CI)
+  // can satisfy — `composer install` puts core in the repository's `vendor/`
+  // — and the second is the working copy under a site's `vendor/lcoy/retention-mail`.
+  // TypeScript ignores an include pattern that matches nothing, so the
+  // irrelevant one is harmless.
+  "include": ["src/**/*", "../vendor/flarum/core/js/dist-typings/@types/**/*", "../../../flarum/core/js/dist-typings/@types/**/*"],
+  "compilerOptions": {
+    // Load only the global typings this project actually uses. Without this,
+    // tsc pulls in every package under node_modules/@types — including the
+    // transitive @types/node, whose newest releases use syntax the pinned
+    // TypeScript cannot parse. Those parse errors are not suppressed by
+    // skipLibCheck (it only covers type errors, not syntax) and bury the
+    // real output of `check-typings` under unrelated failures. The
+    // frontend talks to the browser, not to Node.
+    "types": [],
+    // This will output typings to `dist-typings`.
+    "declarationDir": "./dist-typings",
+    // The webpack build is transpile-only, so nothing else would fail on an
+    // unused import or a leftover parameter. These two keep the editor (and a
+    // manual `tsc --noEmit`) honest instead.
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "paths": {
+      // Same two layouts as `include` above; the first match wins.
+      "flarum/*": ["../vendor/flarum/core/js/dist-typings/*", "../../../flarum/core/js/dist-typings/*"]
+    },
+    "baseUrl": "."
+  }
+}

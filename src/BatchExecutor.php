@@ -1,0 +1,229 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is part of lcoy/retention-mail.
+ *
+ * Copyright (c) 2026 Lcoy.
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace Lcoy\RetentionMail;
+
+use Flarum\Settings\SettingsRepositoryInterface;
+use Flarum\User\User;
+use Illuminate\Cache\NoLock;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Contracts\Cache\LockProvider;
+use Illuminate\Contracts\Cache\Repository as CacheRepository;
+use Lcoy\RetentionMail\Campaign\Campaign;
+use Lcoy\RetentionMail\Mail\CampaignMailer;
+use Lcoy\RetentionMail\Mail\MailPayload;
+use Lcoy\RetentionMail\Model\SendLog;
+use Psr\Log\LoggerInterface;
+use Throwable;
+
+/**
+ * Sends one campaign's due mail, under quota.
+ *
+ * The single executor lock serialises both campaigns: only one pass runs at
+ * a time, so the send log's rolling-window counts are always up to date when
+ * a batch size is picked. Per email the order is deliberate —
+ *
+ *   re-check the recipient's opt-out state,
+ *   render,
+ *   send,
+ *   write the send_log row,
+ *   update the campaign's dedup timestamp,
+ *
+ * — because a crash after the send but before any write would only cost a
+ * duplicate mail, while the reverse order could lose progress entirely or
+ * mark an email as sent that never went out.
+ *
+ * Rendering failures (a broken template, say) fail fast without retries —
+ * they are deterministic, and retrying three times per recipient only slows
+ * the batch down. Only transport failures are retried, up to three attempts;
+ * a recipient that still fails is logged as 'failed' and skipped, and the
+ * next pass picks it up again naturally.
+ */
+class BatchExecutor
+{
+    private const LOCK_KEY = 'lcoy-retention-mail:executor';
+    private const LOCK_TTL_SECONDS = 600;
+    private const SEND_ATTEMPTS = 3;
+
+    public function __construct(
+        private readonly RateLimiter $rateLimiter,
+        private readonly CampaignMailer $mailer,
+        private readonly CacheRepository $cache,
+        private readonly SettingsRepositoryInterface $settings,
+        private readonly LoggerInterface $logger,
+    ) {
+    }
+
+    /**
+     * @return array{sent: int, failed: int}
+     */
+    public function run(Campaign $campaign): array
+    {
+        // Quota check first, without the lock: when the windows are spent
+        // there is nothing to do, and skipping the lock entirely avoids
+        // waking a second pass just to tell it to go away.
+        if ($this->rateLimiter->remaining() <= 0) {
+            return ['sent' => 0, 'failed' => 0];
+        }
+
+        $lock = $this->acquireLock();
+
+        if ($lock === null) {
+            return ['sent' => 0, 'failed' => 0];
+        }
+
+        try {
+            return $this->drain($campaign, $lock);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /**
+     * @return array{sent: int, failed: int}
+     */
+    private function drain(Campaign $campaign, Lock $lock): array
+    {
+        $sent = 0;
+        $failed = 0;
+        // 本次运行中"尝试过但没发出去"的用户——仅他们需要显式排除：
+        // 发送失败不消耗配额也不写去重时间戳，不排除会被后续批次反复
+        // 选中；中途复查不过（运行中退订/关开关）的用户同理。而发送
+        // 成功者由去重时间戳自然离开资格查询，无需在此重复罗列，因此
+        // 名单只随问题用户增长，健康批次不会携带越来越长的 IN 列表。
+        $skipUserIds = [];
+        // 数字输入框允许小数（例如 0.5 秒的密集发送），按浮点处理。
+        $pause = max(0, (float) $this->settings->get('lcoy-retention-mail.rate.seconds_between_batches', 15));
+
+        while (true) {
+            $allowed = $this->rateLimiter->nextBatchSize();
+
+            if ($allowed <= 0) {
+                break;
+            }
+
+            $recipients = $campaign->recipients($allowed, array_keys($skipUserIds));
+
+            if ($recipients->isEmpty()) {
+                break;
+            }
+
+            $fullBatch = $recipients->count() >= $allowed;
+            $batchSent = 0;
+
+            foreach ($recipients as $user) {
+                if (! $campaign->shouldStillReceive($user)) {
+                    $skipUserIds[$user->id] = true;
+
+                    continue;
+                }
+
+                try {
+                    $payload = $campaign->compose($user);
+                } catch (Throwable $e) {
+                    $this->fail($campaign, $user, $e);
+                    $failed++;
+                    $skipUserIds[$user->id] = true;
+
+                    continue;
+                }
+
+                if ($this->sendWithRetry($campaign, $user, $payload)) {
+                    $sent++;
+                    $batchSent++;
+                } else {
+                    $failed++;
+                    $skipUserIds[$user->id] = true;
+                }
+            }
+
+            // Keep the lock alive across a paced pass where the driver can.
+            if (method_exists($lock, 'refresh')) {
+                $lock->refresh(self::LOCK_TTL_SECONDS);
+            }
+
+            // Sleep only when mail actually went out and the quota (re-read
+            // from the send log, so already-depleted) still allows more —
+            // pacing can never push a pass past any window limit. A batch
+            // that delivered nothing (everybody opted out mid-run) goes
+            // straight on to the next one instead of burning the pause.
+            if ($batchSent > 0 && $fullBatch && $pause > 0 && $this->rateLimiter->remaining() > 0) {
+                $pause >= 1 ? sleep((int) $pause) : usleep((int) round($pause * 1_000_000));
+            }
+        }
+
+        return ['sent' => $sent, 'failed' => $failed];
+    }
+
+    private function sendWithRetry(Campaign $campaign, User $user, MailPayload $payload): bool
+    {
+        for ($attempt = 1; $attempt <= self::SEND_ATTEMPTS; $attempt++) {
+            try {
+                $this->mailer->send($user, $payload);
+
+                // Written immediately: the rate limiter of any concurrent
+                // pass must be able to see this email the moment it is out.
+                SendLog::record($user->id, $campaign->type(), $user->email, SendLog::STATUS_SENT);
+                $campaign->recordSent($user);
+
+                return true;
+            } catch (Throwable $e) {
+                if ($attempt === self::SEND_ATTEMPTS) {
+                    $this->fail($campaign, $user, $e);
+
+                    return false;
+                }
+
+                // Brief backoff before the retry — one second, enough for a
+                // transport hiccup without eating into the pacing budget.
+                usleep(1000000);
+            }
+        }
+
+        return false;
+    }
+
+    private function fail(Campaign $campaign, User $user, Throwable $error): void
+    {
+        SendLog::record(
+            $user->id,
+            $campaign->type(),
+            $user->email,
+            SendLog::STATUS_FAILED,
+            $error->getMessage()
+        );
+
+        // A bad recipient must not stall the batch, but it should be visible
+        // outside the send log too.
+        $this->logger->error('[lcoy/retention-mail] '.$campaign->type()->value.' send failed.', [
+            'user_id' => $user->id,
+            'reason' => $error->getMessage(),
+        ]);
+    }
+
+    private function acquireLock(): ?Lock
+    {
+        $store = $this->cache->getStore();
+
+        if (! $store instanceof LockProvider) {
+            // 无锁支持（自定义缓存驱动）：不阻塞执行。配额仍精确（读发送
+            // 日志），只是两个重叠的执行可能选中同一个收件人，最坏情况下
+            // 一位用户收到重复邮件。NoLock 自带全部空操作实现。
+            return new NoLock('lcoy-retention-mail:executor', 0);
+        }
+
+        $lock = $store->lock(self::LOCK_KEY, self::LOCK_TTL_SECONDS);
+
+        return $lock->get() ? $lock : null;
+    }
+}

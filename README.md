@@ -1,0 +1,230 @@
+# Retention Mail / 留存邮件
+
+Two automated mailings for [Flarum](https://flarum.org) 2.x: a **win-back
+email** for users who have drifted away, and a **weekly forum digest** for
+subscribers — both with admin-editable templates, per-campaign suppression
+and one shared, quota-aware sender.
+
+一个面向 [Flarum](https://flarum.org) 2.x 的邮件自动化扩展：向超过阈值天数未登录的用户发送**召回邮件**，向订阅用户发送**每周论坛周报**。邮件模板、时间阈值与发送速率全部可在后台自定义，两类邮件共享同一套限流配额。
+
+[English](#english) · [中文](#中文)
+
+---
+
+# English
+
+- **Package:** `lcoy/retention-mail`
+- **Extension ID:** `lcoy-retention-mail`
+- **Namespace:** `Lcoy\RetentionMail`
+- **Author:** lcoy
+
+## What it does
+
+### Win-back emails
+
+On Flarum's scheduler, an hourly slot runs a sweep (and exits immediately
+when nothing is due): users whose `last_seen_at` is older than
+**Inactive threshold (days)** — or who never logged in and registered that
+long ago — receive a "we miss you" mail.
+
+- Recipients must have confirmed their email, be older than **Minimum account
+  age**, not belong to an **Excluded groups** entry, and not have opted out.
+- One reminder per user per full threshold period (`last_inactive_reminder_at`
+  in the companion table decides re-eligibility).
+- Changing the threshold in the admin panel applies to the very next run.
+
+### Weekly digest
+
+Every week on **Send day** at **Send hour**, subscribed users receive one mail
+summarising the forum:
+
+- **Followed discussions** (the ones the recipient subscribes to, bumped this
+  week), **Active discussions**, **Your week in numbers** (likes received and
+  new followers) and **Community stats** — each block can be switched on or off
+  via **Digest sections**.
+- Content is always anchored on the week's send point; the community-wide
+  blocks are scoped to what a *guest* may see, while the per-recipient blocks
+  are scoped to what that recipient may see, so hidden or permission-restricted
+  discussions never leak into anyone's list.
+- **Subscribe users by default** decides the state for users who never made a
+  choice; every user has a switch in their account settings (notifications
+  section). Sending re-checks each subscription right before the mail goes
+  out, so a mid-batch opt-out is honoured mid-run, and a user who switched
+  every email checkbox off in Flarum's notification grid is skipped too.
+- Dispatch uses Flarum's built-in scheduler: one targeted, hourly slot per
+  campaign (registered in `extend.php` via `Extend\Console::schedule`, each
+  guarded by `withoutOverlapping()`). The weekly cut point the digest is
+  anchored on is recomputed from the settings on every run, so changing
+  day/hour applies immediately — no cron changes, and a missed or
+  quota-cut run catches up on the next slot within the same week, always
+  with the same week's content.
+
+### Sending engine (both campaigns)
+
+- **One shared quota**: rolling 60-second / hour / day windows, counted from
+  the `lcoy_retention_mail_send_log` table, `0 = unlimited`. Two campaigns
+  firing in the same minute share the limits instead of stacking.
+- Per run: a global cache lock prevents overlap, one batch of **Batch size**
+  mails goes out, then the executor waits **Pause between batches**, re-reads
+  the remaining quota and continues until quota or recipients run out.
+  Leftovers continue on the next scheduled slot.
+- Every send is logged the moment it resolves (`sent`/`failed`), a failed
+  send is retried up to 3 times and then skipped without stalling the batch.
+- All mail goes through Flarum's mailer (SMTP/mailgun/postmark/log…), honouring
+  the site's mail format setting.
+
+### Unsubscribe
+
+Every mail carries a signed (`HMAC`) unsubscribe link — clicking it opens a
+confirmation page first, so scanners and prefetchers can never unsubscribe
+anyone. Mail headers include `List-Unsubscribe` and
+`List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058), so supporting
+clients can unsubscribe with one click; that POST endpoint authenticates by
+the link's signature. Each mailing is suppressed independently: unsubscribing
+from the digest disables it (re-enable from the account settings switch),
+while unsubscribing from win-back marks the user opted out of reminders.
+
+### Admin reports
+
+The extension page ends with two live panels:
+
+- **Sending history** — every attempt from the send log, newest first,
+  filterable by campaign and status, paginated. Any row can cancel that
+  recipient's mailing straight from the list.
+- **Upcoming recipients** — who the next run would mail, read from the same
+  eligibility query the sender uses (an actual set, not an estimate), paged
+  per campaign, plus the list of already-cancelled recipients where each one
+  can be restored.
+
+Cancelling writes the same subscription flags the user's own unsubscribe link
+and account switch use, so it takes effect on the next run — no cache clearing,
+no second source of truth. The two mailings are cancelled independently:
+stopping win-back leaves the digest on, and vice versa.
+
+## Requirements
+
+- Flarum 2.x, PHP 8.3+
+- A working mail driver configured in Flarum's admin (the extension does not
+  open SMTP connections itself)
+- The standard Flarum cron: `php flarum schedule:run` every minute, and a
+  queue worker (`php flarum queue:work`) if the queue driver is not `sync`
+
+> **务必确认 cron 已配置**：扩展依赖 `php flarum schedule:run` 每分钟执行。
+> 请检查 crontab：`* * * * * cd /path/to/flarum && php flarum schedule:run >> /dev/null 2>&1`
+
+## Installation
+
+```bash
+composer require lcoy/retention-mail:*@dev
+php flarum migrate
+php flarum cache:clear
+```
+
+Enable it in the admin panel and configure the settings on its extension
+page. Nothing else to set up: both campaigns are registered inside Flarum's
+own scheduler via `Extend\Console::schedule()`, so `php flarum schedule:list`
+shows the two hourly slots next to every other extension's — no separate cron
+entry, no daemon, no manual trigger. As long as the standard
+`php flarum schedule:run` runs every minute, sending is fully automatic.
+
+## Placeholders
+
+Template slots (subject/body/intro/footer) support:
+
+| Placeholder | Value |
+|---|---|
+| `{username}` | the recipient's display name |
+| `{forum_title}` | forum title |
+| `{forum_url}` | forum base URL |
+| `{login_url}` | login page URL |
+| `{unsubscribe_url}` | the recipient's signed unsubscribe link (body slots) |
+| `{theme_color}` | the forum's theme primary colour (for links and accents) |
+| `{theme_color_contrast}` | that colour darkened until white text on it reaches 4.5:1 — use it as a solid button background |
+
+Values are escaped for HTML; subjects receive them as plain text. Empty
+template fields fall back to the built-in translated defaults — each locale
+gets its own default mail, so a Chinese forum starts with Chinese mail without
+touching anything.
+
+## Data model
+
+- `lcoy_retention_mail_subscriptions` — one row per user, created only when
+  needed: `digest_enabled` (NULL = follow the default), `inactive_reminder_opted_out`,
+  `unsubscribed_at` (audit timestamp of the last link unsubscribe),
+  `last_digest_sent_at`, `last_inactive_reminder_at`.
+- `lcoy_retention_mail_send_log` — one row per attempt: campaign, email,
+  status, error, timestamp. Used for rate-limit accounting, dedup, retries
+  and auditing.
+- Uninstall drops both tables. The `users` table is never touched.
+
+## Behaviour guarantees
+
+1. Changing `inactive.days_threshold` affects the very next recipients query.
+2. Changing a mail template affects the very next mail rendered.
+3. With `rate.max_per_minute = 2`, no rolling 60-second window ever contains
+   more than 2 `sent` rows — counted from the log, so it holds across
+   campaigns and processes.
+4. Both campaigns firing in the same minute share one quota and one lock.
+5. A user won't receive a second win-back mail within a full threshold period.
+6. Uninstall removes the companion tables; `users` keeps no residue.
+7. Mails carry valid `List-Unsubscribe`/`List-Unsubscribe-Post` headers; the
+   GET link is inert (confirmation page), the POST authenticates via HMAC.
+
+---
+
+# 中文
+
+- **扩展 ID：** `lcoy-retention-mail`
+- **命名空间：** `Lcoy\RetentionMail`
+- **设置前缀：** `lcoy-retention-mail.`
+
+## 功能
+
+### 召回邮件
+
+由 Flarum 内置调度器每小时触发一次清扫（无待办时立即退出）：`last_seen_at` 超过「不活跃阈值」天数的用户（从未登录者按注册时间计），且邮箱已确认、注册超过「最低注册天数」、不在「排除用户组」、未退订，将收到一封召回邮件。每个完整阈值周期内最多一封（`last_inactive_reminder_at` 记录）。
+
+### 每周周报
+
+每周「发送日」的「发送小时」向订阅用户发送周报：关注的主题（本人订阅且本周有新回复）、活跃讨论、本周互动（收到赞与新增关注者）、社区统计四个区块可在后台启停。内容锚定本周发送点；论坛级区块仅取**游客可见**范围，个人级区块按收件人可见范围判定，隐藏/受限讨论不会出现在任何人的邮件里。默认订阅状态由「默认订阅周报」决定；用户可在账户设置页（通知区块）自行开关；发送前逐个复查订阅状态，中途退订即时生效；若用户在 Flarum 通知网格中关闭了全部邮件通知，同样跳过。周报按用户语言渲染，其中「关注的主题」「本周互动」因人而异（正文按人构建，论坛级区块每次运行只查一次）；派发时机完全通过 Flarum 内置调度器注册（`extend.php` 中每个活动一个每小时槽位，带 `withoutOverlapping` 防重入）；每周锚点每次运行时按设置重算，修改发送时间无需调整 cron，错过或被配额截断的发送会在周内下一个槽位自动补齐，且始终使用同一周的周报内容。
+
+### 发送引擎（两个活动共用）
+
+- **共享配额**：分钟/小时/天三档滚动窗口，均由发送日志表实时聚合，0 = 不限；两个任务同分钟触发时合并计数，不会叠加超限。
+- 执行流程：全局 cache lock 防并发 → 按日志核算剩余配额 → 取一批收件人 → 逐封发送并**立即**写日志 → 失败重试至多 3 次不阻断本批 → 批间按配置暂停 → 配额或收件人耗尽退出，剩余下个周期继续。
+- 全部经 Flarum 核心 Mailer 发送，遵循站点的邮件格式设置，不自行连接 SMTP。
+
+### 退订
+
+每封邮件带 HMAC 签名退订链接，点击先到确认页（GET 无副作用，扫描器/预取不会误退订）；邮件头含 `List-Unsubscribe` 与 `List-Unsubscribe-Post: List-Unsubscribe=One-Click`（RFC 8058），支持的邮件客户端可一键退订（POST 由签名鉴权）。两类邮件各自独立抑制：退订周报仅关闭周报（可在账户设置页重新开启），退订召回则标记该用户不再接收召回邮件。
+
+### 后台管理面板
+
+设置页底部有两块实时面板：
+
+- **发送历史**：发送日志里的每一次尝试，最新在前，可按活动与状态筛选、分页；任意一行可直接取消该收件人的这类推送。
+- **预计推送人群**：下一次运行会发给谁——数据取自发送时使用的同一份资格查询（是实际名单，不是估算），按活动各自分页翻看；下方另列已取消接收的收件人，可在此恢复。
+
+取消写入的是与用户退订链接、账户开关完全相同的订阅标记，因此下一次运行立即生效，无需清缓存，也不存在第二套状态。两类邮件各自独立：停掉召回不影响周报，反之亦然。
+
+## 安装
+
+```bash
+composer require lcoy/retention-mail:*@dev
+php flarum migrate
+php flarum cache:clear
+```
+
+> **务必确认 cron 已配置**：`* * * * * cd /path/to/flarum && php flarum schedule:run >> /dev/null 2>&1`。
+> 队列驱动非 `sync` 时还需 `php flarum queue:work`。
+
+装好后无需为本扩展做任何额外配置：两个活动已通过 `Extend\Console::schedule()`
+注册进 Flarum 内置调度器，`php flarum schedule:list` 可以看到两个每小时槽位与
+其他扩展并列。不需要另设 cron、不需要守护进程、也不需要人为触发——只要上面那条
+标准的 `php flarum schedule:run` 在跑，发送就完全自动进行。
+
+## 数据模型
+
+- `lcoy_retention_mail_subscriptions`：按需创建的用户订阅行（`digest_enabled` 为 NULL 表示跟随默认值；`unsubscribed_at` 记录最近一次链接退订时间）。
+- `lcoy_retention_mail_send_log`：每次发送的记录，用于限流、去重、重试与审计。
+- 卸载即删表，`users` 表零改动、无残留列。

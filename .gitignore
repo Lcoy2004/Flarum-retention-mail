@@ -1,0 +1,25 @@
+# Composer dependencies are installed by the site that requires this
+# extension, never shipped with it.
+/vendor/
+
+# Frontend build dependencies. The compiled bundle under js/dist IS committed:
+# extend.php loads it directly, so the extension must work without a build step.
+/js/node_modules/
+/js/dist-typings/
+
+# Source maps are only needed for debugging, not for a release.
+/js/dist/**/*.map
+
+# Editor / OS noise
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# 本地预览样张（含真实站点地址与带签名的退订链接，不进仓库）
+/preview/
+
+# 工作区工具产生的临时包
+/.trae-html-share-packages/
