@@ -78,20 +78,24 @@ class RateLimiter
         $now = Carbon::now();
         $maxSeconds = max(array_keys($windows));
 
-        // DATETIME 按秒存储：窗口多留一秒余量，边界行不会提前滑出而让短窗口
-        // 超限；放宽窗口只会让上限更严，绝不会更松。
-        $sql = [];
-        $bindings = [];
-
-        foreach (array_keys($windows) as $seconds) {
-            $sql[] = "SUM(CASE WHEN sent_at >= ? THEN 1 ELSE 0 END) AS window_{$seconds}";
-            $bindings[] = $now->copy()->subSeconds($seconds + 1)->toDateTimeString();
-        }
-
+        // 三个窗口的聚合写成固定 SQL（literal）：多算的两个 CASE 在同一行
+        // 扫描上几乎没有成本，而禁用窗口的列反正没人读；换来的是绑定参数
+        // 与列名的完全静态，不引入任何随设置变化的 SQL 片段。
+        // DATETIME 按秒存储：窗口多留一秒余量，边界行不会提前滑出而让短
+        // 窗口超限；放宽窗口只会让上限更严，绝不会更松。
         $row = SendLog::query()
             ->where('status', SendLog::STATUS_SENT)
             ->where('sent_at', '>=', $now->copy()->subSeconds($maxSeconds + 1))
-            ->selectRaw(implode(', ', $sql), $bindings)
+            ->selectRaw(
+                'SUM(CASE WHEN sent_at >= ? THEN 1 ELSE 0 END) AS window_60'
+                .', SUM(CASE WHEN sent_at >= ? THEN 1 ELSE 0 END) AS window_3600'
+                .', SUM(CASE WHEN sent_at >= ? THEN 1 ELSE 0 END) AS window_86400',
+                [
+                    $now->copy()->subSeconds(61)->toDateTimeString(),
+                    $now->copy()->subSeconds(3601)->toDateTimeString(),
+                    $now->copy()->subSeconds(86401)->toDateTimeString(),
+                ]
+            )
             ->toBase()
             ->first();
 

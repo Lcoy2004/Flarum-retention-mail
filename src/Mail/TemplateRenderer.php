@@ -28,7 +28,7 @@ use Flarum\User\User;
  */
 class TemplateRenderer
 {
-    /** @var array{title: string, url: string, login: string, color: string}|null 单次运行内与收件人无关，缓存复用 */
+    /** @var array{title: string, url: string, login: string, color: string, contrast: string}|null 单次运行内与收件人无关，缓存复用 */
     private ?array $forumValues = null;
 
     public function __construct(
@@ -75,18 +75,20 @@ class TemplateRenderer
      */
     private function forumValues(): array
     {
-        return $this->forumValues ??= (function (): array {
-            $color = $this->normaliseColor((string) $this->settings->get('theme_primary_color'));
+        if ($this->forumValues !== null) {
+            return $this->forumValues;
+        }
 
-            return [
-                'title' => (string) $this->settings->get('forum_title'),
-                'url' => (string) $this->url->to('forum')->base(),
-                'login' => (string) $this->url->to('forum')->route('login'),
-                // 与 Flarum 后台「主题主色」保持一致；缺值时退回 Flarum 默认蓝。
-                'color' => $color,
-                'contrast' => $this->ensureContrastAgainstWhite($color),
-            ];
-        })();
+        // 与 Flarum 后台「主题主色」保持一致；缺值时退回 Flarum 默认蓝。
+        $color = $this->normaliseColor((string) $this->settings->get('theme_primary_color'));
+
+        return $this->forumValues = [
+            'title' => (string) $this->settings->get('forum_title'),
+            'url' => (string) $this->url->to('forum')->base(),
+            'login' => (string) $this->url->to('forum')->route('login'),
+            'color' => $color,
+            'contrast' => $this->ensureContrastAgainstWhite($color),
+        ];
     }
 
     /**

@@ -48,7 +48,16 @@ class DigestCampaign implements Campaign
     /** @var array<string, string> 每语言的主题，不随收件人变化 */
     private array $subjectByLocale = [];
 
-    /** @var array<string, mixed>|null */
+    /**
+     * 与收件人无关的区块，一次运行只查询一次。属性注解保持完整 shape：
+     * compose() 里取出的每个键都由此获得精确类型，而不是 mixed。
+     *
+     * @var array{
+     *     sendPoint: Carbon,
+     *     activeDiscussions: Collection<int, \Flarum\Discussion\Discussion>|null,
+     *     stats: array{discussions: int, replies: int, members: int, activeUsers: int}|null,
+     * }|null
+     */
     private ?array $sectionData = null;
 
     public function __construct(
@@ -289,7 +298,12 @@ class DigestCampaign implements Campaign
             ? $this->content->stats($sendPoint)
             : null;
 
-        return $this->sectionData = compact('sendPoint', 'activeDiscussions', 'stats');
+        // 显式键而非 compact()：让返回类型与 PHPDoc 的 array shape 严格对上。
+        return $this->sectionData = [
+            'sendPoint' => $sendPoint,
+            'activeDiscussions' => $activeDiscussions,
+            'stats' => $stats,
+        ];
     }
 
     /**

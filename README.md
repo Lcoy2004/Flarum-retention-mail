@@ -103,7 +103,7 @@ stopping win-back leaves the digest on, and vice versa.
 
 ## Requirements
 
-- Flarum 2.1+, PHP 8.3+
+- Flarum 2.1+, PHP 8.4+
 - A working mail driver configured in Flarum's admin (the extension does not
   open SMTP connections itself)
 - The standard Flarum cron: `php flarum schedule:run` every minute, and a

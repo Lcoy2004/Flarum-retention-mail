@@ -68,7 +68,7 @@ class AudienceController implements RequestHandlerInterface
     }
 
     /**
-     * @return array{enabled: bool, total: int, page: int, pageCount: int, users: list<array<string, mixed>>}
+     * @return array{enabled: bool, total: int, page: int, pageCount: int, users: array<int, array<string, mixed>>}
      */
     private function campaignReport(Campaign $campaign, int $page): array
     {
@@ -91,7 +91,9 @@ class AudienceController implements RequestHandlerInterface
                     'joinedAt' => $joinedAt instanceof \DateTimeInterface ? $joinedAt->format('Y-m-d') : null,
                     'lastSeenAt' => $lastSeenAt instanceof \DateTimeInterface ? $lastSeenAt->format('Y-m-d H:i') : null,
                 ];
-            })->all(),
+                // values()：Eloquent 集合的键是模型主键，转数组前必须重排为
+                // 连续下标，否则 JSON 数组会变成带键的对象。
+            })->values()->all(),
         ];
     }
 
@@ -99,7 +101,7 @@ class AudienceController implements RequestHandlerInterface
      * 当前被抑制的收件人：任一类邮件被取消即出现在此，带各自的取消范围，
      * 管理员据此决定恢复哪一类。
      *
-     * @return list<array<string, mixed>>
+     * @return array<int, array<string, mixed>>
      */
     private function suppressed(): array
     {
@@ -129,6 +131,6 @@ class AudienceController implements RequestHandlerInterface
                 'inactiveOptOut' => (bool) $row->inactive_reminder_opted_out,
                 'digestDisabled' => $row->digest_enabled === false,
             ];
-        })->all();
+        })->values()->all();
     }
 }
