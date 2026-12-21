@@ -1,6 +1,6 @@
 {
     "name": "lcoy/retention-mail",
-    "description": "Win-back emails for inactive users and a weekly forum digest for Flarum, with configurable templates and a shared rate-limited sender.",
+    "description": "Win-back emails for inactive users and a weekly forum digest for Flarum 2.1, with admin-editable templates and a shared rate-limited sender.",
     "keywords": [
         "flarum",
         "extension",
@@ -14,7 +14,7 @@
     "license": "MIT",
     "require": {
         "php": "^8.3",
-        "flarum/core": "^2.0"
+        "flarum/core": "^2.1"
     },
     "require-dev": {
         "flarum/phpstan": "*"
@@ -22,7 +22,7 @@
     "authors": [
         {
             "name": "lcoy",
-            "homepage": "https://github.com/lcoy"
+            "homepage": "https://gitee.com/lcoy"
         }
     ],
     "support": {
@@ -37,12 +37,15 @@
         }
     },
     "extra": {
+        "branch-alias": {
+            "dev-master": "1.x-dev"
+        },
         "flarum-extension": {
             "title": "Retention Mail",
             "category": "feature",
             "icon": {
                 "name": "fas fa-envelope-open-text",
-                "backgroundColor": "#2c7a7b",
+                "backgroundColor": "#4a90d9",
                 "color": "#fff"
             }
         },
@@ -52,9 +55,13 @@
                 "forum": true,
                 "js": true,
                 "jsCommon": true,
+                "css": true,
                 "locale": true
             }
         }
+    },
+    "config": {
+        "sort-packages": true
     },
     "scripts": {
         "analyse:php": "@php vendor/bin/phpstan analyse"
