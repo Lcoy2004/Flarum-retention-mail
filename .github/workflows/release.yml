@@ -1,0 +1,60 @@
+# 每次推送 v* 标签时自动打包并发布 Release：
+# 检出 → 安装依赖 → composer 校验 → PHPStan（level 8）→
+# git archive 打 zip（自动应用 .gitattributes 的 export-ignore）→
+# 创建 GitHub Release 并附上 zip。
+#
+# 注意：GitHub Actions 只在 GitHub 上运行；Gitee 侧需要 Gitee Go
+# 导入本文件（Gitee Go 兼容 GitHub Actions 的 workflow 语法）。
+
+name: Package release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          # flarum/phpstan 的引导会安装一个 SQLite 论坛实例，因此需要 pdo_sqlite。
+          extensions: curl, dom, gd, json, mbstring, openssl, pdo, pdo_sqlite, tokenizer, xml, zip
+          coverage: none
+
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Validate composer.json
+        run: composer validate --strict
+
+      - name: Run static analysis
+        run: composer analyse:php -- --no-progress
+
+      - name: Package extension
+        id: package
+        run: |
+          name="${GITHUB_REPOSITORY#*/}"
+          zip="${name}-${GITHUB_REF_NAME}.zip"
+          # git archive 输出即 tag 快照，不含未跟踪文件；.gitattributes 的
+          # export-ignore 再剔除开发文件，zip 里只留安装所需。
+          git archive --format=zip --prefix="${name}/" --output="$zip" "$GITHUB_REF_NAME"
+          echo "artifact=$zip" >> "$GITHUB_OUTPUT"
+
+      - name: Create release with artifact
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ steps.package.outputs.artifact }}
+          # Release 正文 = 标签注释 + GitHub 自动生成的变更摘要。
+          generate_release_notes: true
