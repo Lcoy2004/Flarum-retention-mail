@@ -115,7 +115,7 @@ stopping win-back leaves the digest on, and vice versa.
 ## Installation
 
 ```bash
-composer require lcoy/retention-mail:^1.0
+composer require lcoy/retention-mail
 php flarum migrate
 php flarum cache:clear
 ```
@@ -210,7 +210,7 @@ touching anything.
 ## 安装
 
 ```bash
-composer require lcoy/retention-mail:^1.0
+composer require lcoy/retention-mail
 php flarum migrate
 php flarum cache:clear
 ```
