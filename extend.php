@@ -26,9 +26,11 @@ use Lcoy\RetentionMail\Forum\Controller\UnsubscribeActionController;
 use Lcoy\RetentionMail\Forum\Controller\UnsubscribeViewController;
 
 // 两个活动共用的每小时槽位：withoutOverlapping 是缓存互斥锁，防止上一轮
-// 尚未退出时同一活动被再次触发。
+// 尚未退出时同一活动被再次触发。锁的默认过期是 24 小时——若进程被强杀
+// （OOM/SIGKILL）来不及释放，之后的整轮调度会被静默跳过一整天；这里按
+// 小时槽位收紧到 55 分钟，最坏也只是错过本次、下一小时自动恢复。
 $hourly = static function (Event $event): void {
-    $event->hourly()->withoutOverlapping();
+    $event->hourly()->withoutOverlapping(55);
 };
 
 return [

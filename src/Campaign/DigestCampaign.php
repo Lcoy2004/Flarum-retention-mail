@@ -53,6 +53,9 @@ class DigestCampaign extends AbstractCampaign
 
     private ?int $maxDiscussions = null;
 
+    /** 本次运行固定的周切点：资格查询与正文内容必须用同一个（见 sendPoint()） */
+    private ?Carbon $sendPoint = null;
+
     /**
      * 与收件人无关的区块，一次运行只查询一次。属性注解保持完整 shape：
      * compose() 里取出的每个键都由此获得精确类型，而不是 mixed。
@@ -243,13 +246,26 @@ class DigestCampaign extends AbstractCampaign
     }
 
     /**
+     * 本次运行（一个活动实例的生命周期）固定使用的周切点。
+     *
+     * 限流分批时同一实例会多次取收件人；若每次都重算切点，运行跨过周切点
+     * 之后，刚发过的人会因为 last_digest_sent_at < 新切点被同一轮再次选中，
+     * 而正文仍是第一次查询的内容。固定切点后一轮运行的语义保持一致；
+     * 下一次运行会解析新的实例，自然采用新一周的切点。
+     */
+    private function sendPoint(): Carbon
+    {
+        return $this->sendPoint ??= $this->anchor->sendPoint();
+    }
+
+    /**
      * Subscribers for the current send point: digest on (explicitly, or by
      * default when they never chose), not unsubscribed, not yet served this
      * week, and already a member when the week's digest was cut.
      */
     protected function query(): Builder
     {
-        $sendPoint = $this->anchor->sendPoint();
+        $sendPoint = $this->sendPoint();
         $defaultOptIn = (bool) $this->settings->get(self::PREFIX.'default_opt_in');
 
         return User::query()
@@ -301,7 +317,7 @@ class DigestCampaign extends AbstractCampaign
             return $this->sectionData;
         }
 
-        $sendPoint = $this->anchor->sendPoint();
+        $sendPoint = $this->sendPoint();
         $enabled = $this->enabledSections();
         $max = $this->maxDiscussions();
 

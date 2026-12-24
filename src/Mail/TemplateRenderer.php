@@ -99,9 +99,17 @@ class TemplateRenderer
     {
         $value = trim($value);
 
-        return preg_match('/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', $value) === 1
-            ? $value
-            : '#4D698E';
+        if (preg_match('/^#[0-9a-fA-F]{6}$/', $value) === 1) {
+            return $value;
+        }
+
+        // 三位简写展开成六位，否则后面的对比度计算读不到三个通道、会退回
+        // 无关的固定蓝色作为按钮底色。
+        if (preg_match('/^#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])$/', $value, $matches) === 1) {
+            return '#'.$matches[1].$matches[1].$matches[2].$matches[2].$matches[3].$matches[3];
+        }
+
+        return '#4D698E';
     }
 
     /**
