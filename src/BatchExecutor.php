@@ -104,14 +104,12 @@ class BatchExecutor
         $skipUserIds = [];
         // 数字输入框允许小数（例如 0.5 秒的密集发送），按浮点处理。
         $pause = max(0, (float) $this->settings->get('lcoy-retention-mail.rate.seconds_between_batches', 15));
+        $batchSize = $this->rateLimiter->batchSize();
+        // 配额在循环里只查一次、批次结束后再刷新：每批省掉一次重复聚合查询。
+        $remaining = $this->rateLimiter->remaining();
 
-        while (true) {
-            $allowed = $this->rateLimiter->nextBatchSize();
-
-            if ($allowed <= 0) {
-                break;
-            }
-
+        while ($remaining > 0) {
+            $allowed = min($batchSize, $remaining);
             $recipients = $campaign->recipients($allowed, array_keys($skipUserIds));
 
             if ($recipients->isEmpty()) {
@@ -152,12 +150,20 @@ class BatchExecutor
                 $lock->refresh(self::LOCK_TTL_SECONDS);
             }
 
+            // 取回的候选人少于请求量：资格查询已无其他人可选（被排除的都是
+            // 本次失败/跳过的），不必再为空名单跑一轮配额聚合查询。
+            if (! $fullBatch) {
+                break;
+            }
+
+            $remaining = $this->rateLimiter->remaining();
+
             // Sleep only when mail actually went out and the quota (re-read
             // from the send log, so already-depleted) still allows more —
             // pacing can never push a pass past any window limit. A batch
             // that delivered nothing (everybody opted out mid-run) goes
             // straight on to the next one instead of burning the pause.
-            if ($batchSent > 0 && $fullBatch && $pause > 0 && $this->rateLimiter->remaining() > 0) {
+            if ($batchSent > 0 && $pause > 0 && $remaining > 0) {
                 $pause >= 1 ? sleep((int) $pause) : usleep((int) round($pause * 1_000_000));
             }
         }

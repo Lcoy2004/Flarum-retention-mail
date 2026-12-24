@@ -110,14 +110,6 @@ class RateLimiter
     }
 
     /**
-     * 下一批的批量上限：配置的批次大小，但不超过当前剩余配额。
-     */
-    public function nextBatchSize(): int
-    {
-        return min($this->batchSize(), $this->remaining());
-    }
-
-    /**
      * 管理员配置的批次大小（不受配额约束）。
      */
     public function batchSize(): int

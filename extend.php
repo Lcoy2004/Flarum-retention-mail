@@ -25,6 +25,12 @@ use Lcoy\RetentionMail\Console\ProcessCommand;
 use Lcoy\RetentionMail\Forum\Controller\UnsubscribeActionController;
 use Lcoy\RetentionMail\Forum\Controller\UnsubscribeViewController;
 
+// 两个活动共用的每小时槽位：withoutOverlapping 是缓存互斥锁，防止上一轮
+// 尚未退出时同一活动被再次触发。
+$hourly = static function (Event $event): void {
+    $event->hourly()->withoutOverlapping();
+};
+
 return [
     // 论坛前端：周报订阅开关位于账户设置的「通知」区。
     (new Extend\Frontend('forum'))
@@ -114,18 +120,6 @@ return [
     //   php flarum retention-mail:process --campaign=digest  # 只处理一个活动
     (new Extend\Console())
         ->command(ProcessCommand::class)
-        ->schedule(
-            ProcessCommand::class,
-            static function (Event $event): void {
-                $event->hourly()->withoutOverlapping();
-            },
-            ['--campaign=inactive']
-        )
-        ->schedule(
-            ProcessCommand::class,
-            static function (Event $event): void {
-                $event->hourly()->withoutOverlapping();
-            },
-            ['--campaign=digest']
-        ),
+        ->schedule(ProcessCommand::class, $hourly, ['--campaign=inactive'])
+        ->schedule(ProcessCommand::class, $hourly, ['--campaign=digest']),
 ];

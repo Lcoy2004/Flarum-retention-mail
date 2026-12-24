@@ -41,12 +41,17 @@ use Lcoy\RetentionMail\Model\RetentionSubscription;
  * the body is rebuilt per recipient. Subjects are memoised per locale and only
  * the placeholders vary — including between the HTML and plain-text renderings.
  */
-class DigestCampaign implements Campaign
+class DigestCampaign extends AbstractCampaign
 {
     private const PREFIX = 'lcoy-retention-mail.digest.';
 
     /** @var array<string, string> 每语言的主题，不随收件人变化 */
     private array $subjectByLocale = [];
+
+    /** @var string[]|null 本次运行内不变，避免逐封重复解析设置 */
+    private ?array $enabledSections = null;
+
+    private ?int $maxDiscussions = null;
 
     /**
      * 与收件人无关的区块，一次运行只查询一次。属性注解保持完整 shape：
@@ -60,15 +65,34 @@ class DigestCampaign implements Campaign
      */
     private ?array $sectionData = null;
 
+    /**
+     * 每语言只构建一次的邮件骨架与全局区块：HTML 版的 head/tail 与
+     * active/stats 片段，纯文本版的 prefix/suffix/activeLines/statsLines。
+     * 收件人之间只有个性化区块（关注的主题、本周互动）需要重新拼装。
+     *
+     * @var array<string, array{
+     *     head: string,
+     *     tail: string,
+     *     active: string,
+     *     stats: string,
+     *     prefix: string[],
+     *     suffix: string[],
+     *     activeLines: string[],
+     *     statsLines: string[],
+     * }>
+     */
+    private array $chromeByLocale = [];
+
     public function __construct(
-        private readonly SettingsRepositoryInterface $settings,
-        private readonly TemplateRenderer $renderer,
-        private readonly UnsubscribeToken $tokens,
-        private readonly UrlGenerator $url,
-        private readonly TranslatorInterface $translator,
+        SettingsRepositoryInterface $settings,
+        TemplateRenderer $renderer,
+        UnsubscribeToken $tokens,
+        UrlGenerator $url,
+        TranslatorInterface $translator,
         private readonly DigestContent $content,
         private readonly DigestAnchor $anchor,
     ) {
+        parent::__construct($settings, $renderer, $tokens, $url, $translator);
     }
 
     public function type(): CampaignType
@@ -90,23 +114,6 @@ class DigestCampaign implements Campaign
         return (bool) $this->settings->get(self::PREFIX.'enabled');
     }
 
-    public function audience(int $limit, int $page = 1): array
-    {
-        $total = $this->query()->count();
-        $pageCount = max(1, (int) ceil($total / $limit));
-
-        // 页码越界（手工改 URL，或翻页期间名单变化）回落最后一页。
-        $page = min(max(1, $page), $pageCount);
-
-        return [
-            'total' => $total,
-            'page' => $page,
-            'pageCount' => $pageCount,
-            // 无人可发时不必再跑一次收件人查询。
-            'users' => $total === 0 ? new Collection() : $this->recipients($limit, [], ($page - 1) * $limit),
-        ];
-    }
-
     public function recipients(int $limit, array $excludeUserIds = [], int $offset = 0): Collection
     {
         $query = $this->query();
@@ -123,21 +130,21 @@ class DigestCampaign implements Campaign
 
     public function compose(User $user): MailPayload
     {
-        $locale = $user->getPreference('locale') ?: (string) $this->settings->get('default_locale', 'en');
+        $locale = $this->localeFor($user);
 
         // 收件人按自己的语言收到周报，与核心通知邮件一致。
         // 「关注的主题」「本周互动」因人而异，所以正文按人构建；
-        // 与收件人无关的区块（活跃讨论、统计）仍在 sectionData() 里
-        // 按运行缓存，不会重复查询。
+        // 与收件人无关的部分（活跃讨论、统计、邮件骨架）按语言在本次
+        // 运行内缓存，不会逐封重复查询或拼装。
         $previous = $this->translator->getLocale();
         $this->translator->setLocale($locale);
 
         try {
             $global = $this->sectionData();
-            $personal = $this->personalData($user);
+            $personal = $this->personalData($user, $global['sendPoint']);
             $subject = $this->subjectFor($locale);
-            $body = $this->buildBody($global, $personal);
-            $text = $this->buildText($global, $personal);
+            $body = $this->buildBody($locale, $global, $personal);
+            $text = $this->buildText($locale, $global, $personal);
         } finally {
             $this->translator->setLocale($previous);
         }
@@ -195,15 +202,23 @@ class DigestCampaign implements Campaign
      */
     private function systemEmailOptedOut(User $user): bool
     {
-        $flags = [];
+        $keys = [];
 
         foreach ($user->preferences as $key => $value) {
-            if (str_starts_with((string) $key, 'notify_') && str_ends_with((string) $key, '_email')) {
-                $flags[(string) $key] = (bool) $value;
+            $key = (string) $key;
+
+            if (! str_starts_with($key, 'notify_') || ! str_ends_with($key, '_email')) {
+                continue;
             }
+
+            if ((bool) $value) {
+                return false;
+            }
+
+            $keys[] = $key;
         }
 
-        if ($flags === [] || in_array(true, $flags, true)) {
+        if ($keys === []) {
             return false;
         }
 
@@ -213,7 +228,7 @@ class DigestCampaign implements Campaign
             return false;
         }
 
-        foreach (array_keys($flags) as $key) {
+        foreach ($keys as $key) {
             if (array_key_exists($key, $stored)) {
                 return true;
             }
@@ -232,7 +247,7 @@ class DigestCampaign implements Campaign
      * default when they never chose), not unsubscribed, not yet served this
      * week, and already a member when the week's digest was cut.
      */
-    private function query(): Builder
+    protected function query(): Builder
     {
         $sendPoint = $this->anchor->sendPoint();
         $defaultOptIn = (bool) $this->settings->get(self::PREFIX.'default_opt_in');
@@ -287,8 +302,8 @@ class DigestCampaign implements Campaign
         }
 
         $sendPoint = $this->anchor->sendPoint();
-        $enabled = $this->content->enabledSections();
-        $max = max(1, (int) $this->settings->get(self::PREFIX.'max_discussions', 8));
+        $enabled = $this->enabledSections();
+        $max = $this->maxDiscussions();
 
         $activeDiscussions = in_array(DigestContent::SECTION_ACTIVE, $enabled, true)
             ? $this->content->activeDiscussions($sendPoint, $max)
@@ -309,18 +324,19 @@ class DigestCampaign implements Campaign
     /**
      * 因人而异的区块：关注的主题、本周收到的赞与新增关注者。
      *
-     * 关闭的区块为 null（不渲染），启用但为空时渲染空态文案。
+     * 关闭的区块为 null（不渲染），启用但为空时渲染空态文案。$sendPoint 由
+     * 调用方传入本次运行缓存的切点，确保个性化区块与全局区块属于同一周——
+     * 运行跨过周切点时，两边不会各算各的。
      *
      * @return array{
      *     followed: Collection<int, \Flarum\Discussion\Discussion>|null,
      *     interactions: array{likes: int, followers: int}|null,
      * }
      */
-    private function personalData(User $user): array
+    private function personalData(User $user, Carbon $sendPoint): array
     {
-        $sendPoint = $this->anchor->sendPoint();
-        $enabled = $this->content->enabledSections();
-        $max = max(1, (int) $this->settings->get(self::PREFIX.'max_discussions', 8));
+        $enabled = $this->enabledSections();
+        $max = $this->maxDiscussions();
 
         return [
             'followed' => in_array(DigestContent::SECTION_FOLLOWED, $enabled, true)
@@ -332,50 +348,85 @@ class DigestCampaign implements Campaign
         ];
     }
 
-    private function buildBody(array $data, array $personal): string
+    /**
+     * @return string[]
+     */
+    private function enabledSections(): array
     {
-        $trans = $this->t(...);
-        $range = $data['sendPoint']->copy()->subDays(7)->format('Y-m-d').' – '.$data['sendPoint']->format('Y-m-d');
+        return $this->enabledSections ??= $this->content->enabledSections();
+    }
+
+    private function maxDiscussions(): int
+    {
+        return $this->maxDiscussions ??= max(1, (int) $this->settings->get(self::PREFIX.'max_discussions', 8));
+    }
+
+    /**
+     * 每封邮件只拼装因人而异的两块，其余片段来自 buildChrome() 的按语言缓存。
+     *
+     * @param array{
+     *     sendPoint: Carbon,
+     *     activeDiscussions: Collection<int, \Flarum\Discussion\Discussion>|null,
+     *     stats: array{discussions: int, replies: int, members: int, activeUsers: int}|null,
+     * } $data
+     * @param array{
+     *     followed: Collection<int, \Flarum\Discussion\Discussion>|null,
+     *     interactions: array{likes: int, followers: int}|null,
+     * } $personal
+     */
+    private function buildBody(string $locale, array $data, array $personal): string
+    {
+        $chrome = $this->chromeByLocale[$locale] ??= $this->buildChrome($data);
 
         $sections = '';
 
         if ($personal['followed'] !== null) {
-            $sections .= $this->discussionSection($trans('section_followed_discussions'), $personal['followed'], $trans('empty_followed'));
+            $sections .= $this->discussionSection(
+                $this->t('section_followed_discussions'),
+                $personal['followed'],
+                $this->t('empty_followed')
+            );
         }
 
-        if ($data['activeDiscussions'] !== null) {
-            $sections .= $this->discussionSection($trans('section_active_discussions'), $data['activeDiscussions'], $trans('empty_discussions'));
-        }
+        $sections .= $chrome['active'];
 
         if ($personal['interactions'] !== null) {
             $sections .= $this->interactionsSection($personal['interactions']);
         }
 
-        $stats = $data['stats'];
+        return $chrome['head'].$sections.$chrome['stats'].$chrome['tail'];
+    }
 
-        if ($stats !== null) {
-            $cell = static fn (int $value, string $label): string => sprintf(
-                '<td align="center" width="25%%" style="padding:14px 0;">'.
-                    '<div style="font-size:20px;line-height:1.2;font-weight:700;color:#1a1a1a;">%s</div>'.
-                    '<div style="margin-top:4px;font-size:12px;line-height:1.4;color:#6b7280;">%s</div>'.
-                '</td>',
-                number_format($value),
-                htmlspecialchars($label, ENT_QUOTES, 'UTF-8')
-            );
-
-            $sections .= $this->sectionFrame($trans('section_stats'), sprintf(
-                '<table role="presentation" width="100%%" cellpadding="0" cellspacing="0" border="0" style="margin-top:10px;border-collapse:collapse;"><tr>%s<!--'."\n".'-->%s<!--'."\n".'-->%s<!--'."\n".'-->%s</tr></table>',
-                $cell($stats['discussions'], $trans('stat_discussions')),
-                $cell($stats['replies'], $trans('stat_replies')),
-                $cell($stats['members'], $trans('stat_members')),
-                $cell($stats['activeUsers'], $trans('stat_active_users'))
-            ));
-        }
-
-        $greeting = $this->escape($trans('greeting'));
-        $header = $this->escape($trans('digest_header', ['range' => $range]));
+    /**
+     * 每语言只构建一次：邮件骨架与与收件人无关的区块（活跃讨论、统计）。
+     *
+     * @param array{
+     *     sendPoint: Carbon,
+     *     activeDiscussions: Collection<int, \Flarum\Discussion\Discussion>|null,
+     *     stats: array{discussions: int, replies: int, members: int, activeUsers: int}|null,
+     * } $data
+     * @return array{
+     *     head: string,
+     *     tail: string,
+     *     active: string,
+     *     stats: string,
+     *     prefix: string[],
+     *     suffix: string[],
+     *     activeLines: string[],
+     *     statsLines: string[],
+     * }
+     */
+    private function buildChrome(array $data): array
+    {
+        $range = $data['sendPoint']->copy()->subDays(7)->format('Y-m-d').' – '.$data['sendPoint']->format('Y-m-d');
+        $greeting = $this->escape($this->t('greeting'));
+        $header = $this->escape($this->t('digest_header', ['range' => $range]));
         // 「为什么收到这封邮件」是群发邮件的规范要求，也让人更愿意相信它。
-        $reason = $this->escape($trans('footer_reason'));
+        $reason = $this->escape($this->t('footer_reason'));
+        $intro = $this->slot('intro_html', 'intro_default');
+        $footer = $this->slot('footer_html', 'footer_default');
+        $visit = $this->escape($this->t('visit_link'));
+        $unsubscribe = $this->escape($this->t('unsubscribe_link'));
 
         // 版式说明（面向邮件客户端，而非浏览器）：
         // - 全 table 布局：Outlook 用 Word 引擎，flex/grid 完全不支持；
@@ -385,7 +436,7 @@ class DigestCampaign implements Campaign
         // - 不引用任何外部图片/背景图：Outlook 不支持背景图，且外链图片默认被拦截；
         // - color-scheme 声明浅色：避免客户端自动反色把品牌色反转；
         // - 颜色全部来自 {theme_color} 占位符（站点主题色），不写死品牌色。
-        return <<<HTML
+        $head = <<<HTML
         <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
         <html xmlns="http://www.w3.org/1999/xhtml">
         <head>
@@ -420,13 +471,15 @@ class DigestCampaign implements Campaign
                         <tr>
                             <td style="padding:16px 30px 0;font-size:16px;line-height:1.75;color:#333333;">
                                 <p style="margin:0 0 16px;">{$greeting}</p>
-                                {$this->slot('intro_html', 'intro_default')}
+                                {$intro}
                             </td>
                         </tr>
-                        {$sections}
+        HTML;
+
+        $tail = <<<HTML
                         <tr>
                             <td style="padding:16px 30px 26px;font-size:15px;line-height:1.75;color:#333333;">
-                                {$this->slot('footer_html', 'footer_default')}
+                                {$footer}
                             </td>
                         </tr>
                         <tr>
@@ -434,7 +487,7 @@ class DigestCampaign implements Campaign
                                 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
                                     <tr>
                                         <td style="background-color:{theme_color_contrast};border-radius:5px;">
-                                            <a href="{login_url}" style="display:inline-block;padding:12px 24px;font-size:15px;line-height:1.2;font-weight:600;color:#ffffff;text-decoration:none;">{$this->escape($trans('visit_link'))}</a>
+                                            <a href="{login_url}" style="display:inline-block;padding:12px 24px;font-size:15px;line-height:1.2;font-weight:600;color:#ffffff;text-decoration:none;">{$visit}</a>
                                         </td>
                                     </tr>
                                 </table>
@@ -444,7 +497,7 @@ class DigestCampaign implements Campaign
                             <td style="padding:18px 30px;border-top:1px solid #eceef1;font-size:12px;line-height:1.8;color:#6b7280;">
                                 {$reason}<br>
                                 <a href="{forum_url}" style="color:#6b7280;text-decoration:none;">{forum_url}</a> &middot;
-                                <a href="{unsubscribe_url}" style="color:#6b7280;text-decoration:underline;">{$this->escape($trans('unsubscribe_link'))}</a>
+                                <a href="{unsubscribe_url}" style="color:#6b7280;text-decoration:underline;">{$unsubscribe}</a>
                             </td>
                         </tr>
                     </table>
@@ -455,66 +508,133 @@ class DigestCampaign implements Campaign
         </body>
         </html>
         HTML;
-    }
 
-    private function buildText(array $data, array $personal): string
-    {
-        $trans = $this->t(...);
+        $activeHtml = $data['activeDiscussions'] !== null
+            ? $this->discussionSection($this->t('section_active_discussions'), $data['activeDiscussions'], $this->t('empty_discussions'))
+            : '';
+
+        $statsHtml = $data['stats'] !== null ? $this->statsSection($data['stats']) : '';
+
+        // 纯文本版同样拆成「每语言固定片段」与「因人而异片段」。
         $plain = static fn (string $html): string => trim((string) preg_replace('/\R{2,}/', "\n\n", html_entity_decode(strip_tags($html), ENT_QUOTES, 'UTF-8')));
 
-        $lines = [
-            $trans('digest_header', ['range' => $data['sendPoint']->copy()->subDays(7)->format('Y-m-d').' – '.$data['sendPoint']->format('Y-m-d')]),
+        $prefix = [
+            $this->t('digest_header', ['range' => $range]),
             '',
-            $trans('greeting'),
+            $this->t('greeting'),
             '',
-            $plain($this->slot('intro_html', 'intro_default')),
+            $plain($intro),
             '',
         ];
 
-        if ($personal['followed'] !== null) {
-            $lines = [...$lines, ...$this->discussionLines($personal['followed'], $trans('section_followed_discussions'), $trans, $trans('empty_followed'))];
+        $activeLines = $data['activeDiscussions'] !== null
+            ? $this->discussionLines($data['activeDiscussions'], $this->t('section_active_discussions'))
+            : [];
+
+        $counts = $data['stats'];
+        $statsLines = $counts === null ? [] : [
+            '',
+            strtoupper($this->t('section_stats')),
+            '',
+            sprintf(
+                '%s %d | %s %d | %s %d | %s %d',
+                $this->t('stat_discussions'), $counts['discussions'],
+                $this->t('stat_replies'), $counts['replies'],
+                $this->t('stat_members'), $counts['members'],
+                $this->t('stat_active_users'), $counts['activeUsers']
+            ),
+        ];
+
+        $footerText = $plain($footer);
+        $suffix = [];
+
+        if ($footerText !== '') {
+            $suffix[] = '';
+            $suffix[] = $footerText;
         }
 
-        if ($data['activeDiscussions'] !== null) {
-            $lines = [...$lines, ...$this->discussionLines($data['activeDiscussions'], $trans('section_active_discussions'), $trans)];
+        $suffix[] = '';
+        $suffix[] = '{forum_url}';
+        $suffix[] = $this->t('unsubscribe_link').': {unsubscribe_url}';
+
+        return [
+            'head' => $head,
+            'tail' => $tail,
+            'active' => $activeHtml,
+            'stats' => $statsHtml,
+            'prefix' => $prefix,
+            'suffix' => $suffix,
+            'activeLines' => $activeLines,
+            'statsLines' => $statsLines,
+        ];
+    }
+
+    /**
+     * 社区统计：四个数字并排。
+     *
+     * @param array{discussions: int, replies: int, members: int, activeUsers: int} $stats
+     */
+    private function statsSection(array $stats): string
+    {
+        $trans = $this->t(...);
+
+        $cell = static fn (int $value, string $label): string => sprintf(
+            '<td align="center" width="25%%" style="padding:14px 0;">'.
+                '<div style="font-size:20px;line-height:1.2;font-weight:700;color:#1a1a1a;">%s</div>'.
+                '<div style="margin-top:4px;font-size:12px;line-height:1.4;color:#6b7280;">%s</div>'.
+            '</td>',
+            number_format($value),
+            htmlspecialchars($label, ENT_QUOTES, 'UTF-8')
+        );
+
+        return $this->sectionFrame($trans('section_stats'), sprintf(
+            '<table role="presentation" width="100%%" cellpadding="0" cellspacing="0" border="0" style="margin-top:10px;border-collapse:collapse;"><tr>%s<!--'."\n".'-->%s<!--'."\n".'-->%s<!--'."\n".'-->%s</tr></table>',
+            $cell($stats['discussions'], $trans('stat_discussions')),
+            $cell($stats['replies'], $trans('stat_replies')),
+            $cell($stats['members'], $trans('stat_members')),
+            $cell($stats['activeUsers'], $trans('stat_active_users'))
+        ));
+    }
+
+    /**
+     * @param array{
+     *     sendPoint: Carbon,
+     *     activeDiscussions: Collection<int, \Flarum\Discussion\Discussion>|null,
+     *     stats: array{discussions: int, replies: int, members: int, activeUsers: int}|null,
+     * } $data
+     * @param array{
+     *     followed: Collection<int, \Flarum\Discussion\Discussion>|null,
+     *     interactions: array{likes: int, followers: int}|null,
+     * } $personal
+     */
+    private function buildText(string $locale, array $data, array $personal): string
+    {
+        $chrome = $this->chromeByLocale[$locale] ??= $this->buildChrome($data);
+
+        $lines = $chrome['prefix'];
+
+        if ($personal['followed'] !== null) {
+            $lines = [...$lines, ...$this->discussionLines(
+                $personal['followed'],
+                $this->t('section_followed_discussions'),
+                $this->t('empty_followed')
+            )];
         }
+
+        $lines = [...$lines, ...$chrome['activeLines']];
 
         if ($personal['interactions'] !== null) {
             $lines[] = '';
-            $lines[] = strtoupper($trans('section_interactions'));
+            $lines[] = strtoupper($this->t('section_interactions'));
             $lines[] = '';
             $lines[] = sprintf(
                 '%s %d | %s %d',
-                $trans('stat_likes_received'), $personal['interactions']['likes'],
-                $trans('stat_new_followers'), $personal['interactions']['followers']
+                $this->t('stat_likes_received'), $personal['interactions']['likes'],
+                $this->t('stat_new_followers'), $personal['interactions']['followers']
             );
         }
 
-        $stats = $data['stats'];
-
-        if ($stats !== null) {
-            $lines[] = '';
-            $lines[] = strtoupper($trans('section_stats'));
-            $lines[] = '';
-            $lines[] = sprintf(
-                '%s %d | %s %d | %s %d | %s %d',
-                $trans('stat_discussions'), $stats['discussions'],
-                $trans('stat_replies'), $stats['replies'],
-                $trans('stat_members'), $stats['members'],
-                $trans('stat_active_users'), $stats['activeUsers']
-            );
-        }
-
-        $footerText = $plain($this->slot('footer_html', 'footer_default'));
-
-        if ($footerText !== '') {
-            $lines[] = '';
-            $lines[] = $footerText;
-        }
-
-        $lines[] = '';
-        $lines[] = '{forum_url}';
-        $lines[] = $trans('unsubscribe_link').': {unsubscribe_url}';
+        $lines = [...$lines, ...$chrome['statsLines'], ...$chrome['suffix']];
 
         return implode("\n", $lines);
     }
@@ -526,11 +646,13 @@ class DigestCampaign implements Campaign
      * @param string|null $emptyLabel 空列表时的提示语，默认复用通用文案
      * @return string[]
      */
-    private function discussionLines(Collection $discussions, string $label, callable $trans, ?string $emptyLabel = null): array
+    private function discussionLines(Collection $discussions, string $label, ?string $emptyLabel = null): array
     {
         if ($discussions->isEmpty()) {
-            return ['', strtoupper($label), '', '- '.($emptyLabel ?? $trans('empty_discussions'))];
+            return ['', strtoupper($label), '', '- '.($emptyLabel ?? $this->t('empty_discussions'))];
         }
+
+        $trans = $this->t(...);
 
         $block = ['', strtoupper($label), ''];
 
@@ -646,12 +768,6 @@ class DigestCampaign implements Campaign
     private function t(string $key, array $params = []): string
     {
         return (string) $this->translator->trans('lcoy-retention-mail.mail.digest.'.$key, $params);
-    }
-
-    private function unsubscribeUrl(User $user): string
-    {
-        return $this->url->to('forum')->route('lcoy-retention-mail.unsubscribe')
-            .'?'.$this->tokens->for($user->id, $this->type());
     }
 
     private function escape(string $value): string

@@ -32,7 +32,7 @@ use Lcoy\RetentionMail\Model\RetentionSubscription;
  * 判定条件：last_seen_at 超过阈值（从未登录则以 joined_at 计）、注册时间
  * 足够久、不在排除用户组、未退订召回，且自上次召回已过去完整阈值周期。
  */
-class InactiveCampaign implements Campaign
+class InactiveCampaign extends AbstractCampaign
 {
     private const PREFIX = 'lcoy-retention-mail.inactive.';
 
@@ -40,12 +40,13 @@ class InactiveCampaign implements Campaign
     private array $templatesByLocale = [];
 
     public function __construct(
-        private readonly SettingsRepositoryInterface $settings,
-        private readonly TemplateRenderer $renderer,
-        private readonly UnsubscribeToken $tokens,
-        private readonly UrlGenerator $url,
-        private readonly TranslatorInterface $translator,
+        SettingsRepositoryInterface $settings,
+        TemplateRenderer $renderer,
+        UnsubscribeToken $tokens,
+        UrlGenerator $url,
+        TranslatorInterface $translator,
     ) {
+        parent::__construct($settings, $renderer, $tokens, $url, $translator);
     }
 
     public function type(): CampaignType
@@ -65,23 +66,6 @@ class InactiveCampaign implements Campaign
     public function isEnabled(): bool
     {
         return $this->enabled();
-    }
-
-    public function audience(int $limit, int $page = 1): array
-    {
-        $total = $this->query()->count();
-        $pageCount = max(1, (int) ceil($total / $limit));
-
-        // 页码越界（手工改 URL，或翻页期间名单变化）回落最后一页。
-        $page = min(max(1, $page), $pageCount);
-
-        return [
-            'total' => $total,
-            'page' => $page,
-            'pageCount' => $pageCount,
-            // 无人可发时不必再跑一次收件人查询。
-            'users' => $total === 0 ? new Collection() : $this->recipients($limit, [], ($page - 1) * $limit),
-        ];
     }
 
     public function recipients(int $limit, array $excludeUserIds = [], int $offset = 0): Collection
@@ -111,7 +95,7 @@ class InactiveCampaign implements Campaign
 
         // 与核心通知邮件/周报一致：有自己语言的收件人使用该语言的默认模板，
         // 每个 locale 的模板在单次运行内只解析一次。
-        $locale = $user->getPreference('locale') ?: (string) $this->settings->get('default_locale', 'en');
+        $locale = $this->localeFor($user);
 
         $previous = $this->translator->getLocale();
         $this->translator->setLocale($locale);
@@ -162,7 +146,7 @@ class InactiveCampaign implements Campaign
      * 共用资格查询。days_threshold 同时充当召回周期：刚发过召回的用户需要
      * 再等一个完整阈值周期才会重新符合条件。
      */
-    private function query(): Builder
+    protected function query(): Builder
     {
         $days = max(1, (int) $this->settings->get(self::PREFIX.'days_threshold', 30));
         $cutoff = Carbon::now()->subDays($days);
@@ -215,12 +199,6 @@ class InactiveCampaign implements Campaign
             static fn (string $id): int => (int) trim($id),
             explode(',', $raw)
         ), static fn (int $id): bool => $id > 0));
-    }
-
-    private function unsubscribeUrl(User $user): string
-    {
-        return $this->url->to('forum')->route('lcoy-retention-mail.unsubscribe')
-            .'?'.$this->tokens->for($user->id, $this->type());
     }
 
     /**

@@ -125,29 +125,22 @@ class DigestContent
     }
 
     /**
-     * Recently-bumped discussions, minus the ones already listed as new —
-     * the caller passes their ids so the new-discussion query runs once per
-     * digest instead of twice.
+     * Recently-bumped discussions.
      *
-     * @param int[] $excludeIds
      * @return EloquentCollection<int, Discussion>
      */
-    public function activeDiscussions(Carbon $sendPoint, int $limit, array $excludeIds = []): EloquentCollection
+    public function activeDiscussions(Carbon $sendPoint, int $limit): EloquentCollection
     {
         [$start, $end] = $this->window($sendPoint);
 
-        $query = Discussion::query()
+        /** @var EloquentCollection<int, Discussion> $discussions */
+        $discussions = Discussion::query()
             ->whereVisibleTo($this->guest())
             ->with('user')
             ->whereBetween('last_posted_at', [$start, $end])
-            ->orderByDesc('last_posted_at');
-
-        if ($excludeIds !== []) {
-            $query->whereNotIn('id', $excludeIds);
-        }
-
-        /** @var EloquentCollection<int, Discussion> $discussions */
-        $discussions = $query->limit($limit)->get();
+            ->orderByDesc('last_posted_at')
+            ->limit($limit)
+            ->get();
 
         return $discussions;
     }
@@ -187,8 +180,6 @@ class DigestContent
     {
         [$start, $end] = $this->window($sendPoint);
 
-        $visible = fn () => Discussion::query()->whereVisibleTo($this->guest())->select('id');
-
         // 回复数与活跃用户数共用同一组过滤条件，合并为一条聚合查询。
         // 隐藏帖不计入：被隐藏的内容既不算活跃，其作者也不算活跃用户。
         // 「回复」不含开帖（number=1）——与列表区块的 comment_count-1 语义
@@ -197,7 +188,7 @@ class DigestContent
             ->where('type', 'comment')
             ->whereNull('hidden_at')
             ->whereBetween('created_at', [$start, $end])
-            ->whereIn('discussion_id', $visible())
+            ->whereIn('discussion_id', Discussion::query()->whereVisibleTo($this->guest())->select('id'))
             ->selectRaw('SUM(CASE WHEN number > 1 THEN 1 ELSE 0 END) AS reply_count, COUNT(DISTINCT user_id) AS active_user_count')
             ->first();
 
