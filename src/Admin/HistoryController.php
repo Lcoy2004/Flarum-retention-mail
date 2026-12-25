@@ -15,7 +15,6 @@ namespace Lcoy\RetentionMail\Admin;
 
 use Flarum\Http\RequestUtil;
 use Illuminate\Database\Eloquent\Builder;
-use Laminas\Diactoros\Response;
 use Lcoy\RetentionMail\CampaignType;
 use Lcoy\RetentionMail\Model\SendLog;
 use Psr\Http\Message\ResponseInterface;

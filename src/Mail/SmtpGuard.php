@@ -179,15 +179,13 @@ class SmtpGuard
     {
         $trips = (int) $this->settings->get(self::KEY_TRIPS, 0);
         $cooldown = $this->settings->get(self::KEY_COOLDOWN);
-        $hasCooldown = is_string($cooldown) && $cooldown !== '';
 
-        if ($trips === 0 && ! $hasCooldown) {
+        // 从未触发过保护：常规发送路径不产生任何设置写入。
+        if ($trips === 0 && ! is_string($cooldown)) {
             return;
         }
 
-        $this->settings->set(self::KEY_TRIPS, '0');
-        $this->settings->set(self::KEY_REASON, '');
-        $this->settings->set(self::KEY_COOLDOWN, '');
+        $this->reset();
     }
 
     /**

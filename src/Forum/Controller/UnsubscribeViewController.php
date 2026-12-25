@@ -48,12 +48,10 @@ class UnsubscribeViewController extends AbstractHtmlController
     {
         $query = $request->getQueryParams();
 
-        [$userId, $campaign, $expires, $signature] = $this->tokenParts($query);
-        $campaignType = CampaignType::tryFrom($campaign);
+        [$userId, $campaign, $expires, $signature] = $this->tokens->parse($query);
+        $campaignType = $userId > 0 ? $this->tokens->verify($userId, $campaign, $expires, $signature) : null;
 
         if ($campaignType === null
-            || $userId <= 0
-            || ! $this->tokens->isValid($userId, $campaign, $expires, $signature)
             // 只做存在性判断：邮件扫描器的预取会高频命中这个地址，没必要
             // 为它取整行 users 数据。
             || ! User::query()->whereKey($userId)->exists()) {
@@ -96,22 +94,5 @@ class UnsubscribeViewController extends AbstractHtmlController
     private function settingsLink(): string
     {
         return (string) $this->url->to('forum')->route('settings');
-    }
-
-    /**
-     * @return array{0: int, 1: string, 2: int, 3: string}
-     */
-    private function tokenParts(array $query): array
-    {
-        // 查询串可由任意客户端构造：值为数组时不能直接转字符串（会产生
-        // Array to string conversion 警告），统一按"无效参数"处理。
-        $text = static fn (mixed $value): string => is_scalar($value) ? (string) $value : '';
-
-        return [
-            (int) $text($query['u'] ?? 0),
-            $text($query['c'] ?? ''),
-            (int) $text($query['x'] ?? 0),
-            $text($query['s'] ?? ''),
-        ];
     }
 }

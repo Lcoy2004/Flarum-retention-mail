@@ -41,12 +41,12 @@ class InactiveCampaign extends AbstractCampaign
 
     public function __construct(
         SettingsRepositoryInterface $settings,
-        TemplateRenderer $renderer,
+        private readonly TemplateRenderer $renderer,
         UnsubscribeToken $tokens,
         UrlGenerator $url,
-        TranslatorInterface $translator,
+        private readonly TranslatorInterface $translator,
     ) {
-        parent::__construct($settings, $renderer, $tokens, $url, $translator);
+        parent::__construct($settings, $tokens, $url);
     }
 
     public function type(): CampaignType
@@ -56,7 +56,7 @@ class InactiveCampaign extends AbstractCampaign
 
     public function isPending(): bool
     {
-        if (! $this->enabled()) {
+        if (! $this->isEnabled()) {
             return false;
         }
 
@@ -65,7 +65,7 @@ class InactiveCampaign extends AbstractCampaign
 
     public function isEnabled(): bool
     {
-        return $this->enabled();
+        return (bool) $this->settings->get(self::PREFIX.'enabled');
     }
 
     public function recipients(int $limit, array $excludeUserIds = [], int $offset = 0): Collection
@@ -94,17 +94,9 @@ class InactiveCampaign extends AbstractCampaign
         $placeholders = $this->renderer->placeholders($user, $this->unsubscribeUrl($user));
 
         // 与核心通知邮件/周报一致：有自己语言的收件人使用该语言的默认模板，
-        // 每个 locale 的模板在单次运行内只解析一次。
+        // 每个 locale 的模板在单次运行内只解析一次（命中缓存时无需切换翻译器语言）。
         $locale = $this->localeFor($user);
-
-        $previous = $this->translator->getLocale();
-        $this->translator->setLocale($locale);
-
-        try {
-            $templates = $this->templatesByLocale[$locale] ??= $this->loadTemplates();
-        } finally {
-            $this->translator->setLocale($previous);
-        }
+        $templates = $this->templatesByLocale[$locale] ?? $this->loadTemplatesFor($locale);
 
         return new MailPayload(
             $this->renderer->renderSubject($templates['subject'], $placeholders),
@@ -116,7 +108,7 @@ class InactiveCampaign extends AbstractCampaign
 
     public function shouldStillReceive(User $user): bool
     {
-        if (! $this->enabled()) {
+        if (! $this->isEnabled()) {
             return false;
         }
 
@@ -135,11 +127,6 @@ class InactiveCampaign extends AbstractCampaign
     public function recordSent(User $user): void
     {
         RetentionSubscription::markInactiveReminderSent($user->id, Carbon::now());
-    }
-
-    private function enabled(): bool
-    {
-        return (bool) $this->settings->get(self::PREFIX.'enabled');
     }
 
     /**
@@ -202,6 +189,23 @@ class InactiveCampaign extends AbstractCampaign
             static fn (string $id): int => (int) trim($id),
             explode(',', $raw)
         ), static fn (int $id): bool => $id > 0));
+    }
+
+    /**
+     * 按语言构建模板并缓存：仅在首次遇到该语言时临时切换翻译器语言。
+     *
+     * @return array{subject: string, body: string, text: string}
+     */
+    private function loadTemplatesFor(string $locale): array
+    {
+        $previous = $this->translator->getLocale();
+        $this->translator->setLocale($locale);
+
+        try {
+            return $this->templatesByLocale[$locale] = $this->loadTemplates();
+        } finally {
+            $this->translator->setLocale($previous);
+        }
     }
 
     /**

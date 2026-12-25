@@ -47,14 +47,18 @@ use Throwable;
  *
  * Rendering failures (a broken template, say) fail fast without retries —
  * they are deterministic, and retrying three times per recipient only slows
- * the batch down. Only transport failures are retried, up to three attempts;
- * a recipient that still fails is logged as 'failed' and skipped, and the
- * next pass picks it up again naturally.
+ * the batch down. Transport failures are classified by SmtpGuard: permanent
+ * recipient errors are logged once and never retried; transient errors back
+ * off (1s, 2s) up to three attempts; account-level failures (auth/locked or
+ * provider rate limits) trip a persisted global cooldown and abort the pass.
+ * Sends are paced evenly across the batch (with jitter) rather than burst.
  */
 class BatchExecutor
 {
     private const LOCK_KEY = 'lcoy-retention-mail:executor';
     private const LOCK_TTL_SECONDS = 600;
+    /** 执行锁续期的最小间隔（秒）：TTL 600，每分钟续一次足够且不必逐封访问缓存 */
+    private const LOCK_REFRESH_SECONDS = 60;
     private const SEND_ATTEMPTS = 3;
     /** 连续失败达到该数量即中止本次运行，避免 SMTP 宕机时把整份名单扫成失败日志 */
     private const MAX_CONSECUTIVE_FAILURES = 5;
@@ -133,9 +137,10 @@ class BatchExecutor
         // 配额进入循环只读一次，锁内按实际送达数本地递减（见下方）。
         $remaining = $this->rateLimiter->remaining();
         $consecutiveFailures = 0;
-        $consecutiveTransportFailures = 0;
         $aborted = false;
+        $abortedByTransport = false;
         $guardTripped = false;
+        $lastLockRefresh = time();
 
         while ($remaining > 0) {
             $allowed = min($batchSize, $remaining);
@@ -149,9 +154,12 @@ class BatchExecutor
             $batchSent = 0;
 
             foreach ($recipients as $user) {
-                // 每处理一位就续期执行锁：慢速 SMTP 重试下单个批次可能接近
-                // 锁的 TTL，锁若在中途过期，另一轮执行会并发选中同一批人。
-                $this->refreshLock($lock);
+                // 慢速 SMTP 重试下整批可能接近锁的 TTL，定期续期避免中途过期
+                // 而被另一轮执行并发选中同一批人；按时间而非逐封访问缓存。
+                if (time() - $lastLockRefresh >= self::LOCK_REFRESH_SECONDS) {
+                    $this->refreshLock($lock);
+                    $lastLockRefresh = time();
+                }
 
                 if (! $campaign->shouldStillReceive($user)) {
                     $skipUserIds[$user->id] = true;
@@ -161,22 +169,17 @@ class BatchExecutor
 
                 try {
                     $payload = $campaign->compose($user);
+                    $composeFailed = false;
                 } catch (Throwable $e) {
+                    // 渲染失败是确定性错误：记为失败但不重试、也不计入 SMTP 投递失败。
                     $this->fail($campaign, $user, $e);
-                    $failed++;
-                    $skipUserIds[$user->id] = true;
-                    $consecutiveFailures++;
-
-                    if ($consecutiveFailures >= self::MAX_CONSECUTIVE_FAILURES) {
-                        $aborted = true;
-
-                        break;
-                    }
-
-                    continue;
+                    $payload = null;
+                    $composeFailed = true;
                 }
 
-                $result = $this->sendWithRetry($campaign, $user, $payload);
+                $result = $payload === null
+                    ? self::RESULT_FAILED
+                    : $this->sendWithRetry($campaign, $user, $payload);
 
                 if ($result === self::RESULT_BLOCKED) {
                     $failed++;
@@ -190,15 +193,18 @@ class BatchExecutor
                     $failed++;
                     $skipUserIds[$user->id] = true;
                     $consecutiveFailures++;
-                    $consecutiveTransportFailures++;
 
                     if ($consecutiveFailures >= self::MAX_CONSECUTIVE_FAILURES) {
                         $aborted = true;
+                        $abortedByTransport = ! $composeFailed;
 
                         break;
                     }
 
-                    $this->pace($messageInterval);
+                    // 渲染失败不消耗 SMTP 连接，无需按投递节奏等待。
+                    if (! $composeFailed) {
+                        $this->pace($messageInterval);
+                    }
 
                     continue;
                 }
@@ -206,7 +212,6 @@ class BatchExecutor
                 $sent++;
                 $batchSent++;
                 $consecutiveFailures = 0;
-                $consecutiveTransportFailures = 0;
                 // 成功送达意味着 SMTP 通道恢复：清零之前的被锁升级计数。
                 $this->guard->recordSuccess();
 
@@ -229,7 +234,7 @@ class BatchExecutor
             // 别把剩下的收件人逐个重试三轮并写成失败日志；下一个调度槽位或
             // 修复后自然继续。投递类连续失败额外进入全局冷却，给对端恢复时间。
             if ($aborted) {
-                if ($consecutiveTransportFailures >= self::MAX_CONSECUTIVE_FAILURES) {
+                if ($abortedByTransport) {
                     $until = $this->guard->trip(SmtpGuard::KIND_DELIVERY);
                     $this->logError('[lcoy/retention-mail] '.$campaign->type()->value.' pass aborted after '.self::MAX_CONSECUTIVE_FAILURES.' consecutive failures; SMTP sending paused until '.$until->toDateTimeString().'.', [
                         'sent' => $sent,
@@ -393,7 +398,7 @@ class BatchExecutor
      */
     private function refreshLock(Lock $lock): void
     {
-        if (method_exists($lock, 'refresh')) {
+        if (! $lock instanceof NoLock && method_exists($lock, 'refresh')) {
             $lock->refresh(self::LOCK_TTL_SECONDS);
         }
     }

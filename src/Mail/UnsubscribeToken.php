@@ -13,12 +13,12 @@ declare(strict_types=1);
 
 namespace Lcoy\RetentionMail\Mail;
 
-use Lcoy\RetentionMail\CampaignType;
 use Flarum\Settings\SettingsRepositoryInterface;
 use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Contracts\Cache\Repository as CacheRepository;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Str;
+use Lcoy\RetentionMail\CampaignType;
 
 /**
  * Signed, stateless unsubscribe tokens: `u=userId&c=campaign&x=expires&s=hmac`.
@@ -67,16 +67,39 @@ class UnsubscribeToken
 
     /**
      * Constant-time verification of a token pulled from a query string.
+     * Returns the campaign it belongs to, or null when invalid/expired — so
+     * callers do not have to parse the campaign value a second time.
      */
-    public function isValid(int $userId, string $campaign, int $expires, string $signature): bool
+    public function verify(int $userId, string $campaign, int $expires, string $signature): ?CampaignType
     {
         $type = CampaignType::tryFrom($campaign);
 
         if ($type === null || $expires < time()) {
-            return false;
+            return null;
         }
 
-        return hash_equals($this->signature($userId, $type, $expires), $signature);
+        return hash_equals($this->signature($userId, $type, $expires), $signature) ? $type : null;
+    }
+
+    /**
+     * 从查询串/表单参数中提取令牌四元组（u/c/x/s）。
+     *
+     * 参数可由任意客户端构造：值为数组时不能直接转字符串（会产生
+     * Array to string conversion 警告），统一按"无效参数"处理。
+     *
+     * @param array<string, mixed> $params
+     * @return array{0: int, 1: string, 2: int, 3: string}
+     */
+    public function parse(array $params): array
+    {
+        $text = static fn (mixed $value): string => is_scalar($value) ? (string) $value : '';
+
+        return [
+            (int) $text($params['u'] ?? 0),
+            $text($params['c'] ?? ''),
+            (int) $text($params['x'] ?? 0),
+            $text($params['s'] ?? ''),
+        ];
     }
 
     private function signature(int $userId, CampaignType $campaign, int $expires): string

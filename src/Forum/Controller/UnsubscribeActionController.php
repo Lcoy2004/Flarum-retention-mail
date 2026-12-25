@@ -16,6 +16,8 @@ namespace Lcoy\RetentionMail\Forum\Controller;
 use Carbon\Carbon;
 use Flarum\Http\UrlGenerator;
 use Flarum\User\User;
+use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\QueryException;
 use Laminas\Diactoros\Response\RedirectResponse;
 use Lcoy\RetentionMail\CampaignType;
 use Lcoy\RetentionMail\Mail\UnsubscribeToken;
@@ -23,8 +25,6 @@ use Lcoy\RetentionMail\Model\RetentionSubscription;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Psr\Http\Server\RequestHandlerInterface;
-use Illuminate\Database\ConnectionInterface;
-use Illuminate\Database\QueryException;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
@@ -55,16 +55,14 @@ class UnsubscribeActionController implements RequestHandlerInterface
         // can never be overridden by a crafted query string.
         $body = (array) $request->getParsedBody();
 
-        [$userId, $campaign, $expires, $signature] = $this->tokenParts(
+        [$userId, $campaign, $expires, $signature] = $this->tokens->parse(
             array_merge($request->getQueryParams(), $body)
         );
 
-        if ($userId > 0 && $this->tokens->isValid($userId, $campaign, $expires, $signature)) {
-            $type = CampaignType::tryFrom($campaign);
+        $type = $userId > 0 ? $this->tokens->verify($userId, $campaign, $expires, $signature) : null;
 
-            if ($type !== null) {
-                $this->unsubscribe($userId, $type);
-            }
+        if ($type !== null) {
+            $this->unsubscribe($userId, $type);
         }
 
         // Back to the GET page: it shows the "done" state on success (it
@@ -103,22 +101,5 @@ class UnsubscribeActionController implements RequestHandlerInterface
                 // 日志不可写时同样不能把一键退订变成 500。
             }
         }
-    }
-
-    /**
-     * @return array{0: int, 1: string, 2: int, 3: string}
-     */
-    private function tokenParts(array $params): array
-    {
-        // 查询串可由任意客户端构造：值为数组时不能直接转字符串（会产生
-        // Array to string conversion 警告），统一按"无效参数"处理。
-        $text = static fn (mixed $value): string => is_scalar($value) ? (string) $value : '';
-
-        return [
-            (int) $text($params['u'] ?? 0),
-            $text($params['c'] ?? ''),
-            (int) $text($params['x'] ?? 0),
-            $text($params['s'] ?? ''),
-        ];
     }
 }

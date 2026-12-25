@@ -14,28 +14,25 @@ declare(strict_types=1);
 namespace Lcoy\RetentionMail\Campaign;
 
 use Flarum\Http\UrlGenerator;
-use Flarum\Locale\TranslatorInterface;
 use Flarum\Settings\SettingsRepositoryInterface;
 use Flarum\User\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
-use Lcoy\RetentionMail\Mail\TemplateRenderer;
 use Lcoy\RetentionMail\Mail\UnsubscribeToken;
 
 /**
  * 两个活动共用的骨架：受众分页、收件人语言、退订链接。
  *
  * 「谁到期」由子类的资格查询决定；其余流程完全一致，放在这里避免两份
- * 等价实现日后各自漂移。
+ * 等价实现日后各自漂移。模板渲染与文案翻译由子类按需注入，不强迫两个
+ * 活动共享同一套模板依赖。
  */
 abstract class AbstractCampaign implements Campaign
 {
     public function __construct(
         protected readonly SettingsRepositoryInterface $settings,
-        protected readonly TemplateRenderer $renderer,
         protected readonly UnsubscribeToken $tokens,
         protected readonly UrlGenerator $url,
-        protected readonly TranslatorInterface $translator,
     ) {
     }
 
