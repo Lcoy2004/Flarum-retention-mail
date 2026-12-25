@@ -19,6 +19,8 @@ use Illuminate\Container\Container as IlluminateContainer;
 use Illuminate\Contracts\Container\Container;
 use Lcoy\RetentionMail\BatchExecutor;
 use Lcoy\RetentionMail\CampaignType;
+use Psr\Log\LoggerInterface;
+use Throwable;
 
 /**
  * One campaign's turn through the rate-limited executor.
@@ -39,6 +41,8 @@ class ProcessCampaign extends AbstractJob
      */
     public int $timeout = 900;
     public int $tries = 2;
+    /** 失败/超时后的重试延迟（秒）：避免立即重跑在锁刚释放的瞬间再次抢占 */
+    public int $backoff = 60;
 
     public function __construct(
         private readonly CampaignType $campaign,
@@ -65,8 +69,25 @@ class ProcessCampaign extends AbstractJob
             $container->forgetInstance(SettingsRepositoryInterface::class);
         }
 
+        $startedAt = microtime(true);
         $executor = $container->make(BatchExecutor::class);
+        $totals = $executor->run($container->make($this->campaign->campaignClass()));
 
-        $executor->run($container->make($this->campaign->campaignClass()));
+        // 每轮产出写入应用日志，便于在 worker 日志里核对发送量、失败量与耗时；
+        // 日志写不进去也不能把已完成的发送变成失败任务。
+        if ($totals['sent'] > 0 || $totals['failed'] > 0) {
+            try {
+                /** @var LoggerInterface $logger */
+                $logger = $container->make(LoggerInterface::class);
+                $logger->info('[lcoy/retention-mail] campaign pass finished.', [
+                    'campaign' => $this->campaign->value,
+                    'sent' => $totals['sent'],
+                    'failed' => $totals['failed'],
+                    'duration_seconds' => round(microtime(true) - $startedAt, 1),
+                ]);
+            } catch (Throwable) {
+                // 忽略：日志失败不影响任务结果。
+            }
+        }
     }
 }

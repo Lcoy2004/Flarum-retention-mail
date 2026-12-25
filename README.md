@@ -22,7 +22,7 @@ and one shared, quota-aware sender.
 
 ### Win-back emails
 
-On Flarum's scheduler, an hourly slot runs a sweep (and exits immediately
+On Flarum's scheduler, a 5-minute slot runs a sweep (and exits immediately
 when nothing is due): users whose `last_seen_at` is older than
 **Inactive threshold (days)** — or who never logged in and registered that
 long ago — receive a "we miss you" mail.
@@ -51,7 +51,7 @@ summarising the forum:
   section). Sending re-checks each subscription right before the mail goes
   out, so a mid-batch opt-out is honoured mid-run, and a user who switched
   every email checkbox off in Flarum's notification grid is skipped too.
-- Dispatch uses Flarum's built-in scheduler: one targeted, hourly slot per
+- Dispatch uses Flarum's built-in scheduler: one targeted, 5-minute slot per
   campaign (registered in `extend.php` via `Extend\Console::schedule`, each
   guarded by `withoutOverlapping()`). The weekly cut point the digest is
   anchored on is recomputed from the settings on every run, so changing
@@ -65,11 +65,14 @@ summarising the forum:
   the `lcoy_retention_mail_send_log` table, `0 = unlimited`. Two campaigns
   firing in the same minute share the limits instead of stacking.
 - Per run: a global cache lock prevents overlap, one batch of **Batch size**
-  mails goes out, then the executor waits **Pause between batches**, re-reads
-  the remaining quota and continues until quota or recipients run out.
-  Leftovers continue on the next scheduled slot.
-- Every send is logged the moment it resolves (`sent`/`failed`), a failed
-  send is retried up to 3 times and then skipped without stalling the batch.
+  mails goes out, then the executor waits **Pause between batches**, deducts
+  the delivered count from the remaining quota and continues until quota or
+  recipients run out. Leftovers continue on the next scheduled slot.
+- Every delivered mail writes its log row and dedup timestamp in one
+  transaction the moment it is sent; a failed send is retried up to 3 times
+  and then skipped without stalling the batch. Five consecutive failures
+  (SMTP outage, broken template) abort the remaining pass instead of burning
+  through the whole recipient list, and the next slot resumes automatically.
 - All mail goes through Flarum's mailer (SMTP/mailgun/postmark/log…), honouring
   the site's mail format setting.
 
@@ -123,7 +126,7 @@ php flarum cache:clear
 Enable it in the admin panel and configure the settings on its extension
 page. Nothing else to set up: both campaigns are registered inside Flarum's
 own scheduler via `Extend\Console::schedule()`, so `php flarum schedule:list`
-shows the two hourly slots next to every other extension's — no separate cron
+shows the two 5-minute slots next to every other extension's — no separate cron
 entry, no daemon, no manual trigger. As long as the standard
 `php flarum schedule:run` runs every minute, sending is fully automatic.
 
@@ -182,16 +185,17 @@ touching anything.
 
 ### 召回邮件
 
-由 Flarum 内置调度器每小时触发一次清扫（无待办时立即退出）：`last_seen_at` 超过「不活跃阈值」天数的用户（从未登录者按注册时间计），且邮箱已确认、注册超过「最低注册天数」、不在「排除用户组」、未退订，将收到一封召回邮件。每个完整阈值周期内最多一封（`last_inactive_reminder_at` 记录）。
+由 Flarum 内置调度器每 5 分钟触发一次清扫（无待办时立即退出，真正的发送在队列任务里按配额截断）：`last_seen_at` 超过「不活跃阈值」天数的用户（从未登录者按注册时间计），且邮箱已确认、邮箱非空、注册超过「最低注册天数」、不在「排除用户组」、未退订，将收到一封召回邮件。每个完整阈值周期内最多一封（`last_inactive_reminder_at` 记录）。
 
 ### 每周周报
 
-每周「发送日」的「发送小时」向订阅用户发送周报：关注的主题（本人订阅且本周有新回复）、活跃讨论、本周互动（收到赞与新增关注者）、社区统计四个区块可在后台启停。内容锚定本周发送点；论坛级区块仅取**游客可见**范围，个人级区块按收件人可见范围判定，隐藏/受限讨论不会出现在任何人的邮件里。默认订阅状态由「默认订阅周报」决定；用户可在账户设置页（通知区块）自行开关；发送前逐个复查订阅状态，中途退订即时生效；若用户在 Flarum 通知网格中关闭了全部邮件通知，同样跳过。周报按用户语言渲染，其中「关注的主题」「本周互动」因人而异（正文按人构建，论坛级区块每次运行只查一次）；派发时机完全通过 Flarum 内置调度器注册（`extend.php` 中每个活动一个每小时槽位，带 `withoutOverlapping` 防重入）；每周锚点每次运行时按设置重算，修改发送时间无需调整 cron，错过或被配额截断的发送会在周内下一个槽位自动补齐，且始终使用同一周的周报内容。
+每周「发送日」的「发送小时」向订阅用户发送周报：关注的主题（本人订阅且本周有新回复）、活跃讨论、本周互动（收到赞与新增关注者）、社区统计四个区块可在后台启停。内容锚定本周发送点；论坛级区块仅取**游客可见**范围，个人级区块按收件人可见范围判定，隐藏/受限讨论不会出现在任何人的邮件里。默认订阅状态由「默认订阅周报」决定；用户可在账户设置页（通知区块）自行开关；发送前逐个复查订阅状态，中途退订即时生效；若用户在 Flarum 通知网格中关闭了全部邮件通知，同样跳过。周报按用户语言渲染，其中「关注的主题」「本周互动」因人而异（正文按人构建，论坛级区块每次运行只查一次）；派发时机完全通过 Flarum 内置调度器注册（`extend.php` 中每个活动一个每 5 分钟槽位，带 `withoutOverlapping` 防重入）；每周锚点每次运行时按设置重算，修改发送时间无需调整 cron，错过或被配额截断的发送会在周内下一个槽位自动补齐，且始终使用同一周的周报内容。资格查询排除邮箱为空或未验证的账户。
 
 ### 发送引擎（两个活动共用）
 
 - **共享配额**：分钟/小时/天三档滚动窗口，均由发送日志表实时聚合，0 = 不限；两个任务同分钟触发时合并计数，不会叠加超限。
-- 执行流程：全局 cache lock 防并发 → 按日志核算剩余配额 → 取一批收件人 → 逐封发送并**立即**写日志 → 失败重试至多 3 次不阻断本批 → 批间按配置暂停 → 配额或收件人耗尽退出，剩余下个周期继续。
+- 执行流程：全局 cache lock 防并发 → 按日志核算剩余配额 → 取一批收件人 → 逐封发送，送达后**同一事务**写入发送日志与活动去重时间戳 → 失败重试至多 3 次不阻断本批 → 批间按配置暂停并按本地扣除额度 → 配额或收件人耗尽退出，剩余下个周期继续。
+- 保护机制：每处理一位续期一次执行锁（慢速 SMTP 重试下锁不会中途过期）；连续 5 位失败（SMTP 宕机、模板损坏等系统性故障）立即中止本轮，不把整份名单逐个重试并写成失败日志，下个槽位或修复后自动继续；队列任务失败/超时后延迟 60 秒重试，每轮产出写入应用日志。
 - 全部经 Flarum 核心 Mailer 发送，遵循站点的邮件格式设置，不自行连接 SMTP。
 
 ### 退订
@@ -219,7 +223,7 @@ php flarum cache:clear
 > 队列驱动非 `sync` 时还需 `php flarum queue:work`。
 
 装好后无需为本扩展做任何额外配置：两个活动已通过 `Extend\Console::schedule()`
-注册进 Flarum 内置调度器，`php flarum schedule:list` 可以看到两个每小时槽位与
+注册进 Flarum 内置调度器，`php flarum schedule:list` 可以看到两个每 5 分钟槽位与
 其他扩展并列。不需要另设 cron、不需要守护进程、也不需要人为触发——只要上面那条
 标准的 `php flarum schedule:run` 在跑，发送就完全自动进行。
 

@@ -25,12 +25,15 @@ use Lcoy\RetentionMail\Console\ProcessCommand;
 use Lcoy\RetentionMail\Forum\Controller\UnsubscribeActionController;
 use Lcoy\RetentionMail\Forum\Controller\UnsubscribeViewController;
 
-// 两个活动共用的每小时槽位：withoutOverlapping 是缓存互斥锁，防止上一轮
-// 尚未退出时同一活动被再次触发。锁的默认过期是 24 小时——若进程被强杀
-// （OOM/SIGKILL）来不及释放，之后的整轮调度会被静默跳过一整天；这里按
-// 小时槽位收紧到 55 分钟，最坏也只是错过本次、下一小时自动恢复。
-$hourly = static function (Event $event): void {
-    $event->hourly()->withoutOverlapping(55);
+// 两个活动共用的调度槽位：每 5 分钟触发一次，而不是每小时。限流按滚动
+// 分钟窗口统计，槽位过稀会把默认的 60 封/分钟实际压成 60 封/小时——大站点
+// 的周报要发几十个小时。槽位本身只做一次 exists + 余量判断后入队，真正的
+// 发送在队列任务里按配额截断，因此 5 分钟一槽不会阻塞进程。
+// withoutOverlapping 是缓存互斥锁，防止上一轮尚未退出时被再次触发；默认
+// 过期 24 小时，进程被强杀（OOM/SIGKILL）会静默停摆一整天，这里收紧到
+// 4 分钟（小于槽位间隔），最坏错过本次、下一个槽位自动恢复。
+$slot = static function (Event $event): void {
+    $event->everyFiveMinutes()->withoutOverlapping(4);
 };
 
 return [
@@ -109,11 +112,11 @@ return [
     // withoutOverlapping 缓存互斥锁。命令自身只判断"是否有活要干"，不计算
     // 何时运行。
     //
-    // 两个槽位都是每小时一次：执行器按剩余配额截断每次运行后退出，受配额
-    // 限制的批次会在下一个槽位继续，而不是阻塞一个进程。"是否到期"按活动
-    // 各自锚定——召回按每个用户的不活跃阈值，周报按后台配置的周切点
-    // （见 src/Digest/DigestAnchor.php）——因此空转的槽位只是一次廉价的
-    // exists() 查询，错过的槽位由下一个槽位吸收（周内不丢）。
+    // 两个槽位都是每 5 分钟一次：命令只入队，执行器按剩余配额截断每次运行
+    // 后退出，受配额限制的批次会在下一个槽位继续，而不是阻塞一个进程。
+    // "是否到期"按活动各自锚定——召回按每个用户的不活跃阈值，周报按后台配置
+    // 的周切点（见 src/Digest/DigestAnchor.php）——因此空转的槽位只是一次
+    // 廉价的 exists() 查询，错过的槽位由下一个槽位吸收（周内不丢）。
     //
     // 也可手动执行：
     //
@@ -122,6 +125,6 @@ return [
     //   php flarum retention-mail:process --campaign=digest  # 只处理一个活动
     (new Extend\Console())
         ->command(ProcessCommand::class)
-        ->schedule(ProcessCommand::class, $hourly, ['--campaign=inactive'])
-        ->schedule(ProcessCommand::class, $hourly, ['--campaign=digest']),
+        ->schedule(ProcessCommand::class, $slot, ['--campaign=inactive'])
+        ->schedule(ProcessCommand::class, $slot, ['--campaign=digest']),
 ];

@@ -55,6 +55,8 @@ class BatchExecutor
     private const LOCK_KEY = 'lcoy-retention-mail:executor';
     private const LOCK_TTL_SECONDS = 600;
     private const SEND_ATTEMPTS = 3;
+    /** 连续失败达到该数量即中止本次运行，避免 SMTP 宕机时把整份名单扫成失败日志 */
+    private const MAX_CONSECUTIVE_FAILURES = 5;
 
     /** 传输成功且两条入库记录都已提交 */
     private const RESULT_DELIVERED = 'delivered';
@@ -114,8 +116,10 @@ class BatchExecutor
         // 数字输入框允许小数（例如 0.5 秒的密集发送），按浮点处理。
         $pause = max(0, (float) $this->settings->get('lcoy-retention-mail.rate.seconds_between_batches', 15));
         $batchSize = $this->rateLimiter->batchSize();
-        // 配额在循环里只查一次、批次结束后再刷新：每批省掉一次重复聚合查询。
+        // 配额进入循环只读一次，锁内按实际送达数本地递减（见下方）。
         $remaining = $this->rateLimiter->remaining();
+        $consecutiveFailures = 0;
+        $aborted = false;
 
         while ($remaining > 0) {
             $allowed = min($batchSize, $remaining);
@@ -145,6 +149,13 @@ class BatchExecutor
                     $this->fail($campaign, $user, $e);
                     $failed++;
                     $skipUserIds[$user->id] = true;
+                    $consecutiveFailures++;
+
+                    if ($consecutiveFailures >= self::MAX_CONSECUTIVE_FAILURES) {
+                        $aborted = true;
+
+                        break;
+                    }
 
                     continue;
                 }
@@ -154,12 +165,20 @@ class BatchExecutor
                 if ($result === self::RESULT_FAILED) {
                     $failed++;
                     $skipUserIds[$user->id] = true;
+                    $consecutiveFailures++;
+
+                    if ($consecutiveFailures >= self::MAX_CONSECUTIVE_FAILURES) {
+                        $aborted = true;
+
+                        break;
+                    }
 
                     continue;
                 }
 
                 $sent++;
                 $batchSent++;
+                $consecutiveFailures = 0;
 
                 // 已送达但入库失败：去重时间戳没有写成，本次运行必须显式
                 // 排除此人，否则后续批次会再次选中并重发同一封邮件。
@@ -168,17 +187,33 @@ class BatchExecutor
                 }
             }
 
+            // 连续失败（SMTP 宕机、模板损坏等系统性故障）：本次运行立即收手，
+            // 别把剩下的收件人逐个重试三轮并写成失败日志；下一个调度槽位或
+            // 修复后自然继续。
+            if ($aborted) {
+                $this->logError('[lcoy/retention-mail] '.$campaign->type()->value.' pass aborted after '.self::MAX_CONSECUTIVE_FAILURES.' consecutive failures.', [
+                    'sent' => $sent,
+                    'failed' => $failed,
+                ]);
+
+                break;
+            }
+
+            // 配额扣减：执行锁保证本进程是当前唯一写入者，本地按已送达数
+            // 递减与重新聚合 send_log 结果一致，省掉每批一次窗口聚合查询；
+            // 无锁驱动（NoLock）下可能有并发执行，仍回到数据库重新读取。
+            $remaining = $lock instanceof NoLock
+                ? $this->rateLimiter->remaining()
+                : max(0, $remaining - $batchSent);
+
             // 取回的候选人少于请求量：资格查询已无其他人可选（被排除的都是
-            // 本次失败/跳过的），不必再为空名单跑一轮配额聚合查询。
+            // 本次失败/跳过的），不必再为空名单跑一轮配额查询。
             if (! $fullBatch) {
                 break;
             }
 
-            $remaining = $this->rateLimiter->remaining();
-
-            // Sleep only when mail actually went out and the quota (re-read
-            // from the send log, so already-depleted) still allows more —
-            // pacing can never push a pass past any window limit. A batch
+            // Sleep only when mail actually went out and the quota still allows
+            // more — pacing can never push a pass past any window limit. A batch
             // that delivered nothing (everybody opted out mid-run) goes
             // straight on to the next one instead of burning the pause.
             if ($batchSent > 0 && $pause > 0 && $remaining > 0) {
