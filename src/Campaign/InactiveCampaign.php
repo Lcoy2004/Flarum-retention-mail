@@ -154,6 +154,9 @@ class InactiveCampaign extends AbstractCampaign
 
         $query = User::query()
             ->where('is_email_confirmed', true)
+            // 邮箱为空（异常数据或被匿名化的账户）无法投递，不纳入收件人；
+            // MySQL 中 NULL <> '' 为假，空值与 NULL 一并排除。
+            ->where('users.email', '<>', '')
             ->where('joined_at', '<=', $registeredBefore)
             ->where(function (Builder $inner) use ($cutoff) {
                 $inner

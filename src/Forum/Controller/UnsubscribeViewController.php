@@ -103,11 +103,15 @@ class UnsubscribeViewController extends AbstractHtmlController
      */
     private function tokenParts(array $query): array
     {
+        // 查询串可由任意客户端构造：值为数组时不能直接转字符串（会产生
+        // Array to string conversion 警告），统一按"无效参数"处理。
+        $text = static fn (mixed $value): string => is_scalar($value) ? (string) $value : '';
+
         return [
-            (int) ($query['u'] ?? 0),
-            (string) ($query['c'] ?? ''),
-            (int) ($query['x'] ?? 0),
-            (string) ($query['s'] ?? ''),
+            (int) $text($query['u'] ?? 0),
+            $text($query['c'] ?? ''),
+            (int) $text($query['x'] ?? 0),
+            $text($query['s'] ?? ''),
         ];
     }
 }

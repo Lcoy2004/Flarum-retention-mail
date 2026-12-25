@@ -23,6 +23,10 @@ use Lcoy\RetentionMail\Model\RetentionSubscription;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Psr\Http\Server\RequestHandlerInterface;
+use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\QueryException;
+use Psr\Log\LoggerInterface;
+use Throwable;
 
 /**
  * POST /retention-mail/unsubscribe — performs the unsubscribe.
@@ -39,6 +43,8 @@ class UnsubscribeActionController implements RequestHandlerInterface
     public function __construct(
         protected UnsubscribeToken $tokens,
         protected UrlGenerator $url,
+        protected ConnectionInterface $db,
+        protected LoggerInterface $logger,
     ) {
     }
 
@@ -56,8 +62,7 @@ class UnsubscribeActionController implements RequestHandlerInterface
         if ($userId > 0 && $this->tokens->isValid($userId, $campaign, $expires, $signature)) {
             $type = CampaignType::tryFrom($campaign);
 
-            // 存在性判断即可，不取整行：一键退订的 POST 同样来自邮件客户端。
-            if ($type !== null && User::query()->whereKey($userId)->exists()) {
+            if ($type !== null) {
                 $this->unsubscribe($userId, $type);
             }
         }
@@ -74,8 +79,30 @@ class UnsubscribeActionController implements RequestHandlerInterface
 
     private function unsubscribe(int $userId, CampaignType $campaign): void
     {
-        // 统一走模型的单行 upsert：可与账户设置开关或发送时间戳首次建行并发。
-        RetentionSubscription::recordUnsubscribe($userId, $campaign, Carbon::now());
+        try {
+            // 存在性检查与 UPSERT 放进同一事务并锁住用户行：用户恰好被删除时
+            // 不会撞上外键约束，也不会留下只写了一半的状态。
+            $this->db->transaction(function () use ($userId, $campaign): void {
+                if (! User::query()->whereKey($userId)->lockForUpdate()->exists()) {
+                    return;
+                }
+
+                // 统一走模型的单行 upsert：可与账户设置开关或发送时间戳首次建行并发。
+                RetentionSubscription::recordUnsubscribe($userId, $campaign, Carbon::now());
+            });
+        } catch (QueryException $e) {
+            // 该端点也服务邮件客户端的一键 POST：数据库异常时记录日志并
+            // 继续跳回确认页（页面按真实状态渲染），不返回 500。
+            try {
+                $this->logger->error('[lcoy/retention-mail] unsubscribe write failed.', [
+                    'user_id' => $userId,
+                    'campaign' => $campaign->value,
+                    'reason' => $e->getMessage(),
+                ]);
+            } catch (Throwable) {
+                // 日志不可写时同样不能把一键退订变成 500。
+            }
+        }
     }
 
     /**
@@ -83,11 +110,15 @@ class UnsubscribeActionController implements RequestHandlerInterface
      */
     private function tokenParts(array $params): array
     {
+        // 查询串可由任意客户端构造：值为数组时不能直接转字符串（会产生
+        // Array to string conversion 警告），统一按"无效参数"处理。
+        $text = static fn (mixed $value): string => is_scalar($value) ? (string) $value : '';
+
         return [
-            (int) ($params['u'] ?? 0),
-            (string) ($params['c'] ?? ''),
-            (int) ($params['x'] ?? 0),
-            (string) ($params['s'] ?? ''),
+            (int) $text($params['u'] ?? 0),
+            $text($params['c'] ?? ''),
+            (int) $text($params['x'] ?? 0),
+            $text($params['s'] ?? ''),
         ];
     }
 }

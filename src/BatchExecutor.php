@@ -19,6 +19,7 @@ use Illuminate\Cache\NoLock;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Contracts\Cache\Repository as CacheRepository;
+use Illuminate\Database\ConnectionInterface;
 use Lcoy\RetentionMail\Campaign\Campaign;
 use Lcoy\RetentionMail\Mail\CampaignMailer;
 use Lcoy\RetentionMail\Mail\MailPayload;
@@ -55,12 +56,20 @@ class BatchExecutor
     private const LOCK_TTL_SECONDS = 600;
     private const SEND_ATTEMPTS = 3;
 
+    /** 传输成功且两条入库记录都已提交 */
+    private const RESULT_DELIVERED = 'delivered';
+    /** 传输成功但入库失败：绝不重发，本次运行内跳过该收件人 */
+    private const RESULT_UNRECORDED = 'unrecorded';
+    /** 传输重试耗尽，已写入 failed 日志 */
+    private const RESULT_FAILED = 'failed';
+
     public function __construct(
         private readonly RateLimiter $rateLimiter,
         private readonly CampaignMailer $mailer,
         private readonly CacheRepository $cache,
         private readonly SettingsRepositoryInterface $settings,
         private readonly LoggerInterface $logger,
+        private readonly ConnectionInterface $db,
     ) {
     }
 
@@ -120,6 +129,10 @@ class BatchExecutor
             $batchSent = 0;
 
             foreach ($recipients as $user) {
+                // 每处理一位就续期执行锁：慢速 SMTP 重试下单个批次可能接近
+                // 锁的 TTL，锁若在中途过期，另一轮执行会并发选中同一批人。
+                $this->refreshLock($lock);
+
                 if (! $campaign->shouldStillReceive($user)) {
                     $skipUserIds[$user->id] = true;
 
@@ -136,18 +149,23 @@ class BatchExecutor
                     continue;
                 }
 
-                if ($this->sendWithRetry($campaign, $user, $payload)) {
-                    $sent++;
-                    $batchSent++;
-                } else {
+                $result = $this->sendWithRetry($campaign, $user, $payload);
+
+                if ($result === self::RESULT_FAILED) {
                     $failed++;
                     $skipUserIds[$user->id] = true;
-                }
-            }
 
-            // Keep the lock alive across a paced pass where the driver can.
-            if (method_exists($lock, 'refresh')) {
-                $lock->refresh(self::LOCK_TTL_SECONDS);
+                    continue;
+                }
+
+                $sent++;
+                $batchSent++;
+
+                // 已送达但入库失败：去重时间戳没有写成，本次运行必须显式
+                // 排除此人，否则后续批次会再次选中并重发同一封邮件。
+                if ($result === self::RESULT_UNRECORDED) {
+                    $skipUserIds[$user->id] = true;
+                }
             }
 
             // 取回的候选人少于请求量：资格查询已无其他人可选（被排除的都是
@@ -171,50 +189,111 @@ class BatchExecutor
         return ['sent' => $sent, 'failed' => $failed];
     }
 
-    private function sendWithRetry(Campaign $campaign, User $user, MailPayload $payload): bool
+    private function sendWithRetry(Campaign $campaign, User $user, MailPayload $payload): string
     {
+        $delivered = false;
+
         for ($attempt = 1; $attempt <= self::SEND_ATTEMPTS; $attempt++) {
             try {
                 $this->mailer->send($user, $payload);
+                $delivered = true;
 
-                // Written immediately: the rate limiter of any concurrent
-                // pass must be able to see this email the moment it is out.
-                SendLog::record($user->id, $campaign->type(), $user->email, SendLog::STATUS_SENT);
-                $campaign->recordSent($user);
-
-                return true;
+                break;
             } catch (Throwable $e) {
                 if ($attempt === self::SEND_ATTEMPTS) {
                     $this->fail($campaign, $user, $e);
-
-                    return false;
+                } else {
+                    // Brief backoff before the retry — one second, enough for a
+                    // transport hiccup without eating into the pacing budget.
+                    usleep(1000000);
                 }
-
-                // Brief backoff before the retry — one second, enough for a
-                // transport hiccup without eating into the pacing budget.
-                usleep(1000000);
             }
         }
 
-        return false;
+        if (! $delivered) {
+            return self::RESULT_FAILED;
+        }
+
+        // 邮件已经发出：之后的入库失败绝不能进入重试循环导致重复发信。
+        return $this->persistSent($campaign, $user);
+    }
+
+    /**
+     * 把「已送达」的两条记录作为同一个事务写入：发送日志（限流与审计的
+     * 唯一事实来源）与活动的去重时间戳要么同时生效、要么同时不生效——
+     * 只写一半会让下一轮要么重复发信（缺时间戳），要么少计配额（缺日志）。
+     *
+     * 这里的任何失败都不重发邮件，只记录错误并由调用方在本次运行内跳过。
+     */
+    private function persistSent(Campaign $campaign, User $user): string
+    {
+        try {
+            $this->db->transaction(function () use ($campaign, $user): void {
+                SendLog::record($user->id, $campaign->type(), $user->email, SendLog::STATUS_SENT);
+                $campaign->recordSent($user);
+            });
+
+            return self::RESULT_DELIVERED;
+        } catch (Throwable $e) {
+            $this->logError('[lcoy/retention-mail] '.$campaign->type()->value.' delivered but bookkeeping failed; recipient skipped for this pass.', [
+                'user_id' => $user->id,
+                'reason' => $e->getMessage(),
+            ]);
+
+            return self::RESULT_UNRECORDED;
+        }
     }
 
     private function fail(Campaign $campaign, User $user, Throwable $error): void
     {
-        SendLog::record(
-            $user->id,
-            $campaign->type(),
-            $user->email,
-            SendLog::STATUS_FAILED,
-            $error->getMessage()
-        );
+        try {
+            SendLog::record(
+                $user->id,
+                $campaign->type(),
+                $user->email,
+                SendLog::STATUS_FAILED,
+                $error->getMessage()
+            );
+        } catch (Throwable $recordError) {
+            // 失败日志写不进去（数据库瞬断等）也不能中断整批发送：
+            // 调用方仍会跳过这位收件人并继续处理下一位。
+            $this->logError('[lcoy/retention-mail] failed to write send_log row.', [
+                'user_id' => $user->id,
+                'reason' => $recordError->getMessage(),
+            ]);
+        }
 
         // A bad recipient must not stall the batch, but it should be visible
         // outside the send log too.
-        $this->logger->error('[lcoy/retention-mail] '.$campaign->type()->value.' send failed.', [
+        $this->logError('[lcoy/retention-mail] '.$campaign->type()->value.' send failed.', [
             'user_id' => $user->id,
             'reason' => $error->getMessage(),
         ]);
+    }
+
+    /**
+     * 记录错误日志本身也可能失败（日志目录不可写、磁盘满等）。日志是排查
+     * 辅助，绝不能反过来中断发送流程或触发重复发送，因此这里的异常全部吞掉。
+     *
+     * @param array<string, mixed> $context
+     */
+    private function logError(string $message, array $context): void
+    {
+        try {
+            $this->logger->error($message, $context);
+        } catch (Throwable) {
+            // 没有可用的日志出口时保持主流程继续。
+        }
+    }
+
+    /**
+     * 续期执行锁（缓存驱动支持时）。
+     */
+    private function refreshLock(Lock $lock): void
+    {
+        if (method_exists($lock, 'refresh')) {
+            $lock->refresh(self::LOCK_TTL_SECONDS);
+        }
     }
 
     private function acquireLock(): ?Lock

@@ -43,6 +43,10 @@ class SendLog extends AbstractModel
         'sent_at' => 'datetime',
     ];
 
+    /** 与表结构对齐的写入上限：超长值在 MySQL 严格模式下会直接抛错，导致整条发送记录丢失。 */
+    private const MAX_EMAIL_LENGTH = 190;
+    private const MAX_ERROR_LENGTH = 2000;
+
     public $timestamps = false;
 
     /**
@@ -59,9 +63,14 @@ class SendLog extends AbstractModel
 
         $log->user_id = $userId;
         $log->campaign_type = $campaign;
-        $log->email = $email;
+        // users.email 允许 255 字符，而日志列为 190：按字符截断而不是让
+        // 数据库报 "Data too long" 把一次真实发送记录整行丢掉。
+        $log->email = mb_substr($email, 0, self::MAX_EMAIL_LENGTH, 'UTF-8');
         $log->status = $status;
-        $log->error_message = $error;
+        // 传输层报错文本可能带整段 SMTP 响应，截断到远小于 TEXT 上限。
+        $log->error_message = $error === null
+            ? null
+            : mb_substr($error, 0, self::MAX_ERROR_LENGTH, 'UTF-8');
         $log->sent_at = Carbon::now();
 
         $log->save();

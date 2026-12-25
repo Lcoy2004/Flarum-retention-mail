@@ -41,6 +41,8 @@ abstract class AbstractCampaign implements Campaign
 
     public function audience(int $limit, int $page = 1): array
     {
+        // 每页至少一人：避免 limit=0 触发除零或 LIMIT 0 返回空页。
+        $limit = max(1, $limit);
         $total = $this->query()->count();
         $pageCount = max(1, (int) ceil($total / $limit));
 

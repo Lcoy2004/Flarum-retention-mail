@@ -49,7 +49,7 @@ class SuppressionController implements RequestHandlerInterface
         $scope = is_string($body['scope'] ?? null) ? $body['scope'] : '';
         $suppressed = $body['suppressed'] ?? null;
 
-        if ($userId <= 0 || ! User::query()->whereKey($userId)->exists()) {
+        if ($userId <= 0) {
             throw new ValidationException(['userId' => 'Unknown user.']);
         }
 
@@ -64,6 +64,12 @@ class SuppressionController implements RequestHandlerInterface
         // scope=all 会写两行。放进同一事务，避免中途失败后留下"只取消了一类"
         // 的半成品状态——管理员看到报错，名单却没完全按预期变化最容易混淆。
         $this->db->transaction(function () use ($userId, $scope, $suppressed): void {
+            // 存在性检查与写入放在同一事务里，并锁住用户行：避免检查通过后
+            // 用户恰好被删除，外键约束拒绝写入而返回 500。
+            if (! User::query()->whereKey($userId)->lockForUpdate()->exists()) {
+                throw new ValidationException(['userId' => 'Unknown user.']);
+            }
+
             if ($scope === 'inactive' || $scope === 'all') {
                 RetentionSubscription::setInactiveOptOut($userId, $suppressed);
             }
