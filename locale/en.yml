@@ -39,9 +39,9 @@ lcoy-retention-mail:
       digest_default_opt_in_help: "When on, every user receives the digest unless they opt out in their account settings. When off, only users who actively subscribe do. Later changes apply to users who have not made an explicit choice."
       # -- Shared sending limits ----------------------------------------------
       rate_batch_size_label: Batch size
-      rate_batch_size_help: "Maximum emails sent per batch. One batch goes out, then the executor waits the pause below before re-checking the quotas and continuing. (default: 20)"
-      rate_seconds_between_batches_label: Pause between batches (seconds)
-      rate_seconds_between_batches_help: "Pacing between batches within one sending run. Keeps SMTP connections and provider limits comfortable. (default: 15)"
+      rate_batch_size_help: "Maximum emails per batch (also how many slices the pacing budget below is split into). (default: 20)"
+      rate_seconds_between_batches_label: Pacing budget per batch (seconds)
+      rate_seconds_between_batches_help: "Total pause budget for one batch, spread evenly between individual messages with ±30% random jitter instead of sending the whole batch back-to-back. Example: batch 20 with 15 s ≈ one mail every 0.75 s, which keeps SMTP providers from flagging the account. 0 = no extra pacing (quotas still apply). (default: 15)"
       rate_max_per_minute_label: Max per minute
       rate_max_per_minute_help: "Hard cap on emails in any rolling 60-second window, across both campaigns combined. 0 = unlimited. (default: 60)"
       rate_max_per_hour_label: Max per hour

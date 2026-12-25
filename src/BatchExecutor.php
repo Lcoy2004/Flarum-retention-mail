@@ -23,6 +23,7 @@ use Illuminate\Database\ConnectionInterface;
 use Lcoy\RetentionMail\Campaign\Campaign;
 use Lcoy\RetentionMail\Mail\CampaignMailer;
 use Lcoy\RetentionMail\Mail\MailPayload;
+use Lcoy\RetentionMail\Mail\SmtpGuard;
 use Lcoy\RetentionMail\Model\SendLog;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -64,6 +65,8 @@ class BatchExecutor
     private const RESULT_UNRECORDED = 'unrecorded';
     /** 传输重试耗尽，已写入 failed 日志 */
     private const RESULT_FAILED = 'failed';
+    /** 命中账号级故障（认证失败/被锁/服务商限流）：已进入全局冷却，立即中止本轮 */
+    private const RESULT_BLOCKED = 'blocked';
 
     public function __construct(
         private readonly RateLimiter $rateLimiter,
@@ -72,6 +75,7 @@ class BatchExecutor
         private readonly SettingsRepositoryInterface $settings,
         private readonly LoggerInterface $logger,
         private readonly ConnectionInterface $db,
+        private readonly SmtpGuard $guard,
     ) {
     }
 
@@ -80,6 +84,12 @@ class BatchExecutor
      */
     public function run(Campaign $campaign): array
     {
+        // SMTP 账号级故障（被锁/限流）的全局冷却：冷却期内一次连接都不发起，
+        // 避免持续撞接口把临时锁定拖成长期封禁。
+        if ($this->guard->cooldownUntil() !== null) {
+            return ['sent' => 0, 'failed' => 0];
+        }
+
         // Quota check first, without the lock: when the windows are spent
         // there is nothing to do, and skipping the lock entirely avoids
         // waking a second pass just to tell it to go away.
@@ -113,13 +123,19 @@ class BatchExecutor
         // 成功者由去重时间戳自然离开资格查询，无需在此重复罗列，因此
         // 名单只随问题用户增长，健康批次不会携带越来越长的 IN 列表。
         $skipUserIds = [];
-        // 数字输入框允许小数（例如 0.5 秒的密集发送），按浮点处理。
+        // 发送节奏：设置项原本是"每批之间的暂停预算"，现在把这份预算
+        // 平摊到批内每一封之间并加随机抖动（见 pace()），把"瞬间连发 20 封
+        // 再停 15 秒"的突发模式改成匀速滴灌，避免触发服务商频率风控。
+        // 数字输入框允许小数，按浮点处理；0 表示不额外限速（仍受配额约束）。
         $pause = max(0, (float) $this->settings->get('lcoy-retention-mail.rate.seconds_between_batches', 15));
         $batchSize = $this->rateLimiter->batchSize();
+        $messageInterval = $pause > 0 ? $pause / max(1, $batchSize) : 0.0;
         // 配额进入循环只读一次，锁内按实际送达数本地递减（见下方）。
         $remaining = $this->rateLimiter->remaining();
         $consecutiveFailures = 0;
+        $consecutiveTransportFailures = 0;
         $aborted = false;
+        $guardTripped = false;
 
         while ($remaining > 0) {
             $allowed = min($batchSize, $remaining);
@@ -162,10 +178,19 @@ class BatchExecutor
 
                 $result = $this->sendWithRetry($campaign, $user, $payload);
 
+                if ($result === self::RESULT_BLOCKED) {
+                    $failed++;
+                    $skipUserIds[$user->id] = true;
+                    $guardTripped = true;
+
+                    break;
+                }
+
                 if ($result === self::RESULT_FAILED) {
                     $failed++;
                     $skipUserIds[$user->id] = true;
                     $consecutiveFailures++;
+                    $consecutiveTransportFailures++;
 
                     if ($consecutiveFailures >= self::MAX_CONSECUTIVE_FAILURES) {
                         $aborted = true;
@@ -173,28 +198,49 @@ class BatchExecutor
                         break;
                     }
 
+                    $this->pace($messageInterval);
+
                     continue;
                 }
 
                 $sent++;
                 $batchSent++;
                 $consecutiveFailures = 0;
+                $consecutiveTransportFailures = 0;
+                // 成功送达意味着 SMTP 通道恢复：清零之前的被锁升级计数。
+                $this->guard->recordSuccess();
 
                 // 已送达但入库失败：去重时间戳没有写成，本次运行必须显式
                 // 排除此人，否则后续批次会再次选中并重发同一封邮件。
                 if ($result === self::RESULT_UNRECORDED) {
                     $skipUserIds[$user->id] = true;
                 }
+
+                $this->pace($messageInterval);
+            }
+
+            // 命中账号级故障（被锁/认证失败/服务商限流）：冷却已在发送时记录，
+            // 本轮立即收手，不再碰 SMTP，等下个槽位或冷却结束后自动继续。
+            if ($guardTripped) {
+                break;
             }
 
             // 连续失败（SMTP 宕机、模板损坏等系统性故障）：本次运行立即收手，
             // 别把剩下的收件人逐个重试三轮并写成失败日志；下一个调度槽位或
-            // 修复后自然继续。
+            // 修复后自然继续。投递类连续失败额外进入全局冷却，给对端恢复时间。
             if ($aborted) {
-                $this->logError('[lcoy/retention-mail] '.$campaign->type()->value.' pass aborted after '.self::MAX_CONSECUTIVE_FAILURES.' consecutive failures.', [
-                    'sent' => $sent,
-                    'failed' => $failed,
-                ]);
+                if ($consecutiveTransportFailures >= self::MAX_CONSECUTIVE_FAILURES) {
+                    $until = $this->guard->trip(SmtpGuard::KIND_DELIVERY);
+                    $this->logError('[lcoy/retention-mail] '.$campaign->type()->value.' pass aborted after '.self::MAX_CONSECUTIVE_FAILURES.' consecutive failures; SMTP sending paused until '.$until->toDateTimeString().'.', [
+                        'sent' => $sent,
+                        'failed' => $failed,
+                    ]);
+                } else {
+                    $this->logError('[lcoy/retention-mail] '.$campaign->type()->value.' pass aborted after '.self::MAX_CONSECUTIVE_FAILURES.' consecutive compose failures; check the email template.', [
+                        'sent' => $sent,
+                        'failed' => $failed,
+                    ]);
+                }
 
                 break;
             }
@@ -211,14 +257,6 @@ class BatchExecutor
             if (! $fullBatch) {
                 break;
             }
-
-            // Sleep only when mail actually went out and the quota still allows
-            // more — pacing can never push a pass past any window limit. A batch
-            // that delivered nothing (everybody opted out mid-run) goes
-            // straight on to the next one instead of burning the pause.
-            if ($batchSent > 0 && $pause > 0 && $remaining > 0) {
-                $pause >= 1 ? sleep((int) $pause) : usleep((int) round($pause * 1_000_000));
-            }
         }
 
         return ['sent' => $sent, 'failed' => $failed];
@@ -226,31 +264,60 @@ class BatchExecutor
 
     private function sendWithRetry(Campaign $campaign, User $user, MailPayload $payload): string
     {
-        $delivered = false;
-
         for ($attempt = 1; $attempt <= self::SEND_ATTEMPTS; $attempt++) {
             try {
                 $this->mailer->send($user, $payload);
-                $delivered = true;
 
-                break;
+                // 邮件已经发出：之后的入库失败绝不能进入重试循环导致重复发信。
+                return $this->persistSent($campaign, $user);
             } catch (Throwable $e) {
+                $kind = $this->guard->classify($e);
+
+                // 账号被锁 / 认证失败 / 服务商限流：继续重试或换下一个收件人
+                // 只会加深风控。记录一次失败、触发全局冷却并中止本轮。
+                if ($kind === SmtpGuard::KIND_AUTH || $kind === SmtpGuard::KIND_RATE_LIMIT) {
+                    $this->fail($campaign, $user, $e);
+                    $until = $this->guard->trip($kind);
+                    $this->logError('[lcoy/retention-mail] SMTP '.$kind.' failure; sending paused until '.$until->toDateTimeString().'.', [
+                        'campaign' => $campaign->type()->value,
+                        'user_id' => $user->id,
+                        'reason' => $e->getMessage(),
+                    ]);
+
+                    return self::RESULT_BLOCKED;
+                }
+
+                // 收件人不存在 / 地址被拒：重试不会改变结果，直接跳过。
+                if ($kind === SmtpGuard::KIND_PERMANENT) {
+                    $this->fail($campaign, $user, $e);
+
+                    return self::RESULT_FAILED;
+                }
+
                 if ($attempt === self::SEND_ATTEMPTS) {
                     $this->fail($campaign, $user, $e);
                 } else {
-                    // Brief backoff before the retry — one second, enough for a
-                    // transport hiccup without eating into the pacing budget.
-                    usleep(1000000);
+                    // 指数退避：首次失败等 1 秒、第二次等 2 秒，别对临时故障猛敲。
+                    usleep(1_000_000 * (2 ** ($attempt - 1)));
                 }
             }
         }
 
-        if (! $delivered) {
-            return self::RESULT_FAILED;
+        return self::RESULT_FAILED;
+    }
+
+    /**
+     * 单封之间的节奏控制：把批间暂停预算平摊到每封并加 ±30% 随机抖动。
+     * 固定节拍的连续发信本身就是服务商风控特征，抖动让流量看起来更自然。
+     */
+    private function pace(float $seconds): void
+    {
+        if ($seconds <= 0) {
+            return;
         }
 
-        // 邮件已经发出：之后的入库失败绝不能进入重试循环导致重复发信。
-        return $this->persistSent($campaign, $user);
+        $jittered = $seconds * (0.7 + random_int(0, 600) / 1000);
+        usleep((int) round($jittered * 1_000_000));
     }
 
     /**

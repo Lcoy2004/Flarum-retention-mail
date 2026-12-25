@@ -19,16 +19,18 @@ use Lcoy\RetentionMail\BatchExecutor;
 use Lcoy\RetentionMail\Campaign\Campaign;
 use Lcoy\RetentionMail\CampaignType;
 use Lcoy\RetentionMail\Job\ProcessCampaign;
+use Lcoy\RetentionMail\Mail\SmtpGuard;
 use Lcoy\RetentionMail\RateLimiter;
 use Symfony\Component\Console\Input\InputOption;
 
 /**
  * 两个活动的统一处理入口——由 Flarum 内置调度器触发（extend.php 中每个活动
- * 一个每小时槽位），也可手动执行：
+ * 一个每 5 分钟槽位），也可手动执行：
  *
  *   php flarum retention-mail:process                    # 入队到期的活动
  *   php flarum retention-mail:process --sync             # 本进程立即发送
  *   php flarum retention-mail:process --sync --campaign=inactive
+ *   php flarum retention-mail:process --reset-cooldown   # 解除 SMTP 被锁冷却
  *
  * 保持轻薄：每个活动一次 exists() 判断是否有活，然后为到期活动推入一个任务。
  * 所有配额逻辑都在执行器内部，因此队列里积压任务也不会超限——每个任务都会
@@ -42,7 +44,8 @@ class ProcessCommand extends AbstractCommand
             ->setName('retention-mail:process')
             ->setDescription('检查并派发留存邮件（召回邮件与每周周报）')
             ->addOption('sync', null, InputOption::VALUE_NONE, '在当前进程内直接发送，不入队')
-            ->addOption('campaign', 'c', InputOption::VALUE_REQUIRED, '只处理指定活动：inactive 或 digest（调度器会自动传入）');
+            ->addOption('campaign', 'c', InputOption::VALUE_REQUIRED, '只处理指定活动：inactive 或 digest（调度器会自动传入）')
+            ->addOption('reset-cooldown', null, InputOption::VALUE_NONE, '清除 SMTP 发送保护冷却，立即恢复正常发送');
     }
 
     protected function fire(): int
@@ -59,6 +62,30 @@ class ProcessCommand extends AbstractCommand
             ));
 
             return 1;
+        }
+
+        $guard = resolve(SmtpGuard::class);
+
+        // 管理员在修复 SMTP 凭据或解除服务商锁定后，可立即解除全局冷却，
+        // 不必等待自动升级的冷却时长走完。
+        if ((bool) $this->input->getOption('reset-cooldown')) {
+            $guard->reset();
+            $this->info('已清除 SMTP 发送保护状态，冷却立即解除。');
+
+            return 0;
+        }
+
+        // 被锁/限流后的冷却期：连队列任务都不推，彻底不碰 SMTP。
+        $until = $guard->cooldownUntil();
+
+        if ($until !== null) {
+            $this->info(sprintf(
+                'SMTP 发送保护冷却中（%s），将于 %s 自动恢复；修复后可执行 php flarum retention-mail:process --reset-cooldown 立即解除。',
+                $this->reasonLabel($guard->lastReason()),
+                $until->toDateTimeString()
+            ));
+
+            return 0;
         }
 
         $campaigns = $this->pendingCampaigns($only);
@@ -102,6 +129,18 @@ class ProcessCommand extends AbstractCommand
         }
 
         return 0;
+    }
+
+    /**
+     * 冷却原因的中文说明（写进命令输出，方便管理员判断要修什么）。
+     */
+    private function reasonLabel(string $reason): string
+    {
+        return match ($reason) {
+            SmtpGuard::KIND_AUTH => 'SMTP 认证失败或账号被锁定',
+            SmtpGuard::KIND_RATE_LIMIT => 'SMTP 服务商限流或拒收',
+            default => '连续投递失败（SMTP 不可达）',
+        };
     }
 
     /**

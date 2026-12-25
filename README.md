@@ -64,15 +64,27 @@ summarising the forum:
 - **One shared quota**: rolling 60-second / hour / day windows, counted from
   the `lcoy_retention_mail_send_log` table, `0 = unlimited`. Two campaigns
   firing in the same minute share the limits instead of stacking.
-- Per run: a global cache lock prevents overlap, one batch of **Batch size**
-  mails goes out, then the executor waits **Pause between batches**, deducts
-  the delivered count from the remaining quota and continues until quota or
-  recipients run out. Leftovers continue on the next scheduled slot.
+- Pacing is smooth rather than bursty: the **Pause between batches** budget is
+  spread across the messages of the batch (pause ÷ batch size) with ±30%
+  random jitter — a 20-mail batch with a 15-second pause goes out roughly one
+  mail every 0.75 s instead of 20 back-to-back. Each delivered mail deducts
+  from the remaining quota locally under the executor lock; leftover
+  recipients continue on the next scheduled slot.
 - Every delivered mail writes its log row and dedup timestamp in one
-  transaction the moment it is sent; a failed send is retried up to 3 times
-  and then skipped without stalling the batch. Five consecutive failures
-  (SMTP outage, broken template) abort the remaining pass instead of burning
-  through the whole recipient list, and the next slot resumes automatically.
+  transaction the moment it is sent. Transient failures are retried with
+  exponential backoff (1 s, 2 s); permanent recipient failures (unknown
+  mailbox, 550-class rejects) fail once without retrying. Five consecutive
+  failures abort the pass instead of burning through the whole list.
+- **SMTP lock protection**: account-level failures — authentication errors or
+  a locked mailbox (535/530, "login failed", "账号已被锁定"…) and provider
+  rate limits or blocks ("too many", "频繁", 450-class quotas) — stop the pass
+  immediately and set a persisted global cooldown (2 h for auth, 1 h for rate
+  limits, 30 min for repeated delivery failures; doubled on every consecutive
+  trip, capped at 24 h). During the cooldown no slot enqueues or sends
+  anything, so a temporary provider lock gets time to clear instead of being
+  extended by retries; the first successful send after expiry resets the
+  escalation. After fixing credentials or unlocking the mailbox, run
+  `php flarum retention-mail:process --reset-cooldown` to resume at once.
 - All mail goes through Flarum's mailer (SMTP/mailgun/postmark/log…), honouring
   the site's mail format setting.
 
@@ -194,8 +206,11 @@ touching anything.
 ### 发送引擎（两个活动共用）
 
 - **共享配额**：分钟/小时/天三档滚动窗口，均由发送日志表实时聚合，0 = 不限；两个任务同分钟触发时合并计数，不会叠加超限。
-- 执行流程：全局 cache lock 防并发 → 按日志核算剩余配额 → 取一批收件人 → 逐封发送，送达后**同一事务**写入发送日志与活动去重时间戳 → 失败重试至多 3 次不阻断本批 → 批间按配置暂停并按本地扣除额度 → 配额或收件人耗尽退出，剩余下个周期继续。
-- 保护机制：每处理一位续期一次执行锁（慢速 SMTP 重试下锁不会中途过期）；连续 5 位失败（SMTP 宕机、模板损坏等系统性故障）立即中止本轮，不把整份名单逐个重试并写成失败日志，下个槽位或修复后自动继续；队列任务失败/超时后延迟 60 秒重试，每轮产出写入应用日志。
+- 执行流程：全局 cache lock 防并发 → 按日志核算剩余配额 → 取一批收件人 → 逐封发送，送达后**同一事务**写入发送日志与活动去重时间戳 → 轮内按本地扣除额度 → 配额或收件人耗尽退出，剩余下个周期继续。
+- 平滑节奏：设置项「批间暂停」的时长不再是整批连发后再停顿，而是**均摊到每封之间**并附加 ±30% 随机抖动（例：每批 20、暂停 15 秒 → 约每 0.75 秒一封），避免连续突发触发 SMTP 服务商风控。
+- 失败处理：临时性投递故障按指数退避重试（1 秒、2 秒，至多 3 次）；收件人不存在/550 类永久错误只失败一次、不重试；连续 5 位失败（SMTP 不可达、模板损坏等系统性故障）立即中止本轮，不把整份名单逐个重试并写成失败日志。
+- **SMTP 被锁保护**：识别账号级故障——认证失败/账号被锁（535/530、"登录失败"、"账号已被锁定"等）与服务商限流/拒收（"too many"、"频率"、450 类配额等）——立即中止本轮并写入持久化的全局冷却（认证类 2 小时、限流类 1 小时、连续投递失败 30 分钟；连续触发按 ×2 指数升级，封顶 24 小时）。冷却期内任何槽位都不入队、不连接 SMTP，给服务商临时锁定留出自动解除的时间，而不是反复重试把它拖成长期封禁；冷却结束后第一封成功送达即清零升级计数。修复 SMTP 凭据或手动解锁后，可执行 `php flarum retention-mail:process --reset-cooldown` 立即恢复。
+- 其他保护：每处理一位续期一次执行锁（慢速 SMTP 重试下锁不会中途过期）；队列任务失败/超时后延迟 60 秒重试；每轮产出写入应用日志。
 - 全部经 Flarum 核心 Mailer 发送，遵循站点的邮件格式设置，不自行连接 SMTP。
 
 ### 退订
