@@ -214,6 +214,19 @@ class DigestCampaign extends AbstractCampaign
     }
 
     /**
+     * 周报的「关注的主题」按收件人调用 whereVisibleTo()，会读取用户组权限；
+     * 批量预载用户组，避免每封邮件触发一次 group_user 查询（N+1）。
+     */
+    protected function orderRecipients(Builder $query): Builder
+    {
+        if (in_array(DigestContent::SECTION_FOLLOWED, $this->enabledSections(), true)) {
+            $query->with('groups');
+        }
+
+        return $query->orderBy('users.id');
+    }
+
+    /**
      * 与收件人无关的区块，一次运行只查询一次。
      *
      * A disabled section is null (rendered nowhere); an enabled but empty

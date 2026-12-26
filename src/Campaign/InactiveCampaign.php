@@ -114,8 +114,9 @@ class InactiveCampaign extends AbstractCampaign
     protected function query(): Builder
     {
         $days = max(1, (int) $this->settings->get(self::PREFIX.'days_threshold', 30));
-        $cutoff = Carbon::now()->subDays($days);
-        $registeredBefore = Carbon::now()->subDays(max(0, (int) $this->settings->get(self::PREFIX.'min_registered_days', 7)));
+        $now = Carbon::now();
+        $cutoff = $now->copy()->subDays($days);
+        $registeredBefore = $now->copy()->subDays(max(0, (int) $this->settings->get(self::PREFIX.'min_registered_days', 7)));
 
         $query = $this->audienceQuery('inactive_reminder_opted_out')
             ->where('joined_at', '<=', $registeredBefore)

@@ -19,8 +19,8 @@ use Flarum\User\User;
 
 /**
  * Substitutes the supported placeholders ({username}, {forum_title},
- * {forum_url}, {login_url}, {unsubscribe_url}) inside admin-editable mail
- * templates.
+ * {forum_url}, {login_url}, {unsubscribe_url}, {theme_color},
+ * {theme_color_contrast}) inside admin-editable mail templates.
  *
  * Values are escaped where the output is HTML and left raw for subjects
  * (plain text). The templates themselves are admin-controlled HTML and are

@@ -77,16 +77,23 @@ class DigestRenderer
      */
     public function render(string $locale, array $data, array $personal, User $user, string $unsubscribeUrl): MailPayload
     {
-        // 收件人按自己的语言收到周报，与核心通知邮件一致。
+        // 收件人按自己的语言收到周报，与核心通知邮件一致；同一语言连续
+        // 发送时无需反复切换翻译器。
         $previous = $this->translator->getLocale();
-        $this->translator->setLocale($locale);
+        $switched = $previous !== $locale;
+
+        if ($switched) {
+            $this->translator->setLocale($locale);
+        }
 
         try {
             $subject = $this->subjectFor($locale);
             $body = $this->buildBody($locale, $data, $personal);
             $text = $this->buildText($locale, $data, $personal);
         } finally {
-            $this->translator->setLocale($previous);
+            if ($switched) {
+                $this->translator->setLocale($previous);
+            }
         }
 
         $placeholders = $this->placeholders->placeholders($user, $unsubscribeUrl);
@@ -399,6 +406,9 @@ class DigestRenderer
         }
 
         $trans = $this->t(...);
+        $by = $trans('by');
+        $replies = $trans('replies');
+        $deletedUser = $trans('deleted_user');
 
         $block = ['', strtoupper($label), ''];
 
@@ -406,11 +416,11 @@ class DigestRenderer
             $block[] = sprintf(
                 '- %s (%s %s, %d %s)',
                 $discussion->title,
-                $trans('by'),
-                $discussion->user->display_name ?? $trans('deleted_user'),
+                $by,
+                $discussion->user->display_name ?? $deletedUser,
                 // comment_count includes the opening post; replies exclude it.
                 max(0, (int) $discussion->comment_count - 1),
-                $trans('replies')
+                $replies
             );
         }
 
@@ -427,12 +437,15 @@ class DigestRenderer
         }
 
         $trans = $this->t(...);
+        $by = htmlspecialchars($trans('by'), ENT_QUOTES, 'UTF-8');
+        $replies = htmlspecialchars($trans('replies'), ENT_QUOTES, 'UTF-8');
+        $deletedUser = $trans('deleted_user');
 
         $rows = '';
 
         /** @var \Flarum\Discussion\Discussion $discussion */
         foreach ($discussions as $discussion) {
-            $author = $discussion->user->display_name ?? $trans('deleted_user');
+            $author = $discussion->user->display_name ?? $deletedUser;
 
             $rows .= sprintf(
                 '<tr><td style="padding:12px 0;border-bottom:1px solid #f2f3f5;">'.
@@ -441,11 +454,11 @@ class DigestRenderer
                 '</td></tr>'."\n",
                 htmlspecialchars($this->content->discussionUrl($discussion), ENT_QUOTES, 'UTF-8'),
                 htmlspecialchars((string) $discussion->title, ENT_QUOTES, 'UTF-8'),
-                htmlspecialchars($trans('by'), ENT_QUOTES, 'UTF-8'),
+                $by,
                 htmlspecialchars((string) $author, ENT_QUOTES, 'UTF-8'),
                 // comment_count includes the opening post; replies exclude it.
                 max(0, (int) $discussion->comment_count - 1),
-                htmlspecialchars($trans('replies'), ENT_QUOTES, 'UTF-8')
+                $replies
             );
         }
 

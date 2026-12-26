@@ -17,7 +17,8 @@ use Flarum\Http\RequestUtil;
 use Flarum\User\User;
 use Illuminate\Database\Eloquent\Builder;
 use Lcoy\RetentionMail\Campaign\Campaign;
-use Lcoy\RetentionMail\CampaignType;
+use Lcoy\RetentionMail\Campaign\DigestCampaign;
+use Lcoy\RetentionMail\Campaign\InactiveCampaign;
 use Lcoy\RetentionMail\Digest\DigestAnchor;
 use Lcoy\RetentionMail\Model\RetentionSubscription;
 use Psr\Http\Message\ResponseInterface;
@@ -37,6 +38,13 @@ class AudienceController implements RequestHandlerInterface
     private const PER_PAGE = 10;
     private const SUPPRESSED_LIMIT = 50;
 
+    public function __construct(
+        private readonly InactiveCampaign $inactive,
+        private readonly DigestCampaign $digest,
+        private readonly DigestAnchor $anchor,
+    ) {
+    }
+
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
         RequestUtil::getActor($request)->assertAdmin();
@@ -45,15 +53,15 @@ class AudienceController implements RequestHandlerInterface
 
         return Json::respond([
             'inactive' => $this->campaignReport(
-                resolve(CampaignType::Inactive->campaignClass()),
+                $this->inactive,
                 $this->pageParam($params, 'inactivePage')
             ),
             'digest' => $this->campaignReport(
-                resolve(CampaignType::Digest->campaignClass()),
+                $this->digest,
                 $this->pageParam($params, 'digestPage')
             ) + [
                 // 下一个周切点：管理员关心的"下一次按计划什么时候发"。
-                'nextSendPoint' => resolve(DigestAnchor::class)->nextSendPoint()->format('Y-m-d H:i'),
+                'nextSendPoint' => $this->anchor->nextSendPoint()->format('Y-m-d H:i'),
             ],
             'suppressed' => $this->suppressed(),
         ]);

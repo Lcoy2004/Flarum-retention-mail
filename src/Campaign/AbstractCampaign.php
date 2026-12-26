@@ -44,8 +44,41 @@ abstract class AbstractCampaign implements Campaign
 
     public function recipients(int $limit, array $excludeUserIds = [], int $offset = 0): Collection
     {
-        $query = $this->query();
+        return $this->recipientsFromQuery($this->query(), $limit, $excludeUserIds, $offset);
+    }
 
+    public function audience(int $limit, int $page = 1): array
+    {
+        // 每页至少一人：避免 limit=0 触发除零或 LIMIT 0 返回空页。
+        $limit = max(1, $limit);
+        // 总数与当前页复用同一个资格查询，避免重复解析设置/构建子查询；
+        // 召回邮件的 cutoff 以当前时间为基准，复用后总数与列表口径一致。
+        $query = $this->query();
+        $total = (clone $query)->count();
+        $pageCount = max(1, (int) ceil($total / $limit));
+
+        // 页码越界（手工改 URL，或翻页期间名单变化）回落最后一页。
+        $page = min(max(1, $page), $pageCount);
+
+        return [
+            'total' => $total,
+            'page' => $page,
+            'pageCount' => $pageCount,
+            // 无人可发时不必再跑一次收件人查询。
+            'users' => $total === 0
+                ? new Collection()
+                : $this->recipientsFromQuery(clone $query, $limit, [], ($page - 1) * $limit),
+        ];
+    }
+
+    /**
+     * 从已构建好的资格查询取出收件人，供 recipients() 与 audience() 共用。
+     *
+     * @param Builder<User> $query
+     * @return Collection<int, User>
+     */
+    private function recipientsFromQuery(Builder $query, int $limit, array $excludeUserIds, int $offset): Collection
+    {
         if ($excludeUserIds !== []) {
             $query->whereNotIn('users.id', $excludeUserIds);
         }
@@ -57,25 +90,6 @@ abstract class AbstractCampaign implements Campaign
             ->get();
 
         return $recipients;
-    }
-
-    public function audience(int $limit, int $page = 1): array
-    {
-        // 每页至少一人：避免 limit=0 触发除零或 LIMIT 0 返回空页。
-        $limit = max(1, $limit);
-        $total = $this->query()->count();
-        $pageCount = max(1, (int) ceil($total / $limit));
-
-        // 页码越界（手工改 URL，或翻页期间名单变化）回落最后一页。
-        $page = min(max(1, $page), $pageCount);
-
-        return [
-            'total' => $total,
-            'page' => $page,
-            'pageCount' => $pageCount,
-            // 无人可发时不必再跑一次收件人查询。
-            'users' => $total === 0 ? new Collection() : $this->recipients($limit, [], ($page - 1) * $limit),
-        ];
     }
 
     /**

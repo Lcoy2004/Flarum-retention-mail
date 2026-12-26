@@ -14,7 +14,8 @@ declare(strict_types=1);
 namespace Lcoy\RetentionMail\Admin;
 
 use Flarum\Http\RequestUtil;
-use Lcoy\RetentionMail\Campaign\Campaign;
+use Lcoy\RetentionMail\Campaign\DigestCampaign;
+use Lcoy\RetentionMail\Campaign\InactiveCampaign;
 use Lcoy\RetentionMail\CampaignType;
 use Lcoy\RetentionMail\Digest\DigestAnchor;
 use Lcoy\RetentionMail\Mail\SmtpGuard;
@@ -33,8 +34,11 @@ use Psr\Http\Server\RequestHandlerInterface;
 class StatusController implements RequestHandlerInterface
 {
     public function __construct(
+        private readonly InactiveCampaign $inactive,
+        private readonly DigestCampaign $digest,
         private readonly RateLimiter $rateLimiter,
         private readonly SmtpGuard $guard,
+        private readonly DigestAnchor $anchor,
     ) {
     }
 
@@ -46,8 +50,10 @@ class StatusController implements RequestHandlerInterface
         $enabledCount = 0;
 
         foreach (CampaignType::cases() as $type) {
-            /** @var Campaign $campaign */
-            $campaign = resolve($type->campaignClass());
+            $campaign = match ($type) {
+                CampaignType::Inactive => $this->inactive,
+                CampaignType::Digest => $this->digest,
+            };
             $enabled = $campaign->isEnabled();
             $enabledCount += $enabled ? 1 : 0;
 
@@ -58,7 +64,7 @@ class StatusController implements RequestHandlerInterface
 
             if ($type === CampaignType::Digest) {
                 // 下一个周切点：管理员关心的"下一次按计划什么时候发"。
-                $row['nextSendPoint'] = resolve(DigestAnchor::class)->nextSendPoint()->format('Y-m-d H:i');
+                $row['nextSendPoint'] = $this->anchor->nextSendPoint()->format('Y-m-d H:i');
             }
 
             $campaigns[$type->value] = $row;
