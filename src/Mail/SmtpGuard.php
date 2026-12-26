@@ -75,13 +75,19 @@ class SmtpGuard
 
     /**
      * 服务商限流 / 频率风控 / IP 或发信域被拦。
+     *
+     * 覆盖网易等常见的 454 反垃圾限流文案，例如：
+     * "454 Transient reject by behaviour spamANTISPAM_BAT[...]: too frequently sending"
      */
-    private const RATE_LIMIT_PATTERN = '/(?:too many|rate[\s_-]?limit|throttl|frequency'
+    private const RATE_LIMIT_PATTERN = '/(?:too many|too frequent(?:ly)?|frequent(?:ly)? send'
+        .'|rate[\s_-]?limit|throttl|frequency'
         .'|send(?:ing)? (?:limit|quota)|daily (?:limit|quota)|hourly (?:limit|quota)'
         .'|(?:limit|quota)[\s\w-]{0,20}exceed|exceed(?:ed|s)?[\s\w-]{0,20}(?:limit|quota)'
-        .'|try again later|temporarily (?:rejected|deferred|blocked|rate)'
+        .'|try again later'
+        .'|temporar(?:y|ily)[\s\w-]{0,20}(?:reject|defer|block|rate|limit)'
+        .'|transient[\s\w-]{0,20}(?:reject|defer|block|rate|limit)'
         .'|(?:ip|host|sender|account|address)[\s\w-]{0,15}blocked|blocked by'
-        .'|blacklist|spam policy|rejected.*(?:spam|bulk)'
+        .'|blacklist|antispam|anti-spam|behaviou?r[\s_-]*spam|spam policy|reject(?:ed)?.*(?:spam|bulk)'
         .'|风控|限流|频率|频繁'
         .'|发送量.*(?:超|上限|限制)|超出.*(?:配额|上限|限制|频率)'
         .'|暂时拒绝.*(?:稍后|频繁)|请稍后重试)/u';
