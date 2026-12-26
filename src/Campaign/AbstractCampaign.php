@@ -19,6 +19,7 @@ use Flarum\User\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Lcoy\RetentionMail\Mail\UnsubscribeToken;
+use Lcoy\RetentionMail\Model\RetentionSubscription;
 
 /**
  * 两个活动共用的骨架：受众分页、收件人语言、退订链接。
@@ -34,6 +35,28 @@ abstract class AbstractCampaign implements Campaign
         protected readonly UnsubscribeToken $tokens,
         protected readonly UrlGenerator $url,
     ) {
+    }
+
+    public function isPending(): bool
+    {
+        return $this->isEnabled() && $this->query()->exists();
+    }
+
+    public function recipients(int $limit, array $excludeUserIds = [], int $offset = 0): Collection
+    {
+        $query = $this->query();
+
+        if ($excludeUserIds !== []) {
+            $query->whereNotIn('users.id', $excludeUserIds);
+        }
+
+        /** @var Collection<int, User> $recipients */
+        $recipients = $this->orderRecipients($query)
+            ->offset($offset)
+            ->limit($limit)
+            ->get();
+
+        return $recipients;
     }
 
     public function audience(int $limit, int $page = 1): array
@@ -61,6 +84,30 @@ abstract class AbstractCampaign implements Campaign
      * @return Builder<User>
      */
     abstract protected function query(): Builder;
+
+    /**
+     * 收件人排序：默认按用户 id 稳定分页；子类可按自身到期的紧迫程度覆盖。
+     */
+    protected function orderRecipients(Builder $query): Builder
+    {
+        return $query->orderBy('users.id');
+    }
+
+    /**
+     * 受众查询的公共起点：确认且非空邮箱、左联订阅表并带出指定订阅列。
+     * 子类在此基础上添加各自的资格条件，避免两套复制粘贴的联表条件漂移。
+     */
+    protected function audienceQuery(string $subscriptionColumn): Builder
+    {
+        return User::query()
+            ->select('users.*')
+            ->addSelect('s.'.$subscriptionColumn.' as subscription_'.$subscriptionColumn)
+            ->where('is_email_confirmed', true)
+            // 邮箱为空（异常数据或被匿名化的账户）无法投递，不纳入收件人；
+            // MySQL 中 NULL <> '' 为假，空值与 NULL 一并排除。
+            ->where('users.email', '<>', '')
+            ->leftJoin(RetentionSubscription::TABLE.' as s', 's.user_id', '=', 'users.id');
+    }
 
     /**
      * 收件人的界面语言；未设置时回退站点默认语言。

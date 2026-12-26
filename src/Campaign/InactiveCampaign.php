@@ -19,7 +19,6 @@ use Flarum\Locale\TranslatorInterface;
 use Flarum\Settings\SettingsRepositoryInterface;
 use Flarum\User\User;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Collection;
 use Lcoy\RetentionMail\CampaignType;
 use Lcoy\RetentionMail\Mail\MailPayload;
 use Lcoy\RetentionMail\Mail\TemplateRenderer;
@@ -54,39 +53,18 @@ class InactiveCampaign extends AbstractCampaign
         return CampaignType::Inactive;
     }
 
-    public function isPending(): bool
-    {
-        if (! $this->isEnabled()) {
-            return false;
-        }
-
-        return $this->query()->exists();
-    }
-
     public function isEnabled(): bool
     {
         return (bool) $this->settings->get(self::PREFIX.'enabled');
     }
 
-    public function recipients(int $limit, array $excludeUserIds = [], int $offset = 0): Collection
+    protected function orderRecipients(Builder $query): Builder
     {
-        $query = $this->query();
-
-        if ($excludeUserIds !== []) {
-            $query->whereNotIn('users.id', $excludeUserIds);
-        }
-
-        /** @var Collection<int, User> $recipients */
-        $recipients = $query
-            // raw 片段绕过语法器的表前缀包装，因此不写表名：本查询里
-            // last_seen_at 只存在于 users 表（见 query()）。
+        // raw 片段绕过语法器的表前缀包装，因此不写表名：本查询里
+        // last_seen_at 只存在于 users 表（见 query()）。
+        return $query
             ->orderByRaw('last_seen_at IS NULL DESC, last_seen_at ASC')
-            ->orderBy('users.id')
-            ->offset($offset)
-            ->limit($limit)
-            ->get();
-
-        return $recipients;
+            ->orderBy('users.id');
     }
 
     public function compose(User $user): MailPayload
@@ -139,11 +117,7 @@ class InactiveCampaign extends AbstractCampaign
         $cutoff = Carbon::now()->subDays($days);
         $registeredBefore = Carbon::now()->subDays(max(0, (int) $this->settings->get(self::PREFIX.'min_registered_days', 7)));
 
-        $query = User::query()
-            ->where('is_email_confirmed', true)
-            // 邮箱为空（异常数据或被匿名化的账户）无法投递，不纳入收件人；
-            // MySQL 中 NULL <> '' 为假，空值与 NULL 一并排除。
-            ->where('users.email', '<>', '')
+        $query = $this->audienceQuery('inactive_reminder_opted_out')
             ->where('joined_at', '<=', $registeredBefore)
             ->where(function (Builder $inner) use ($cutoff) {
                 $inner
@@ -163,9 +137,6 @@ class InactiveCampaign extends AbstractCampaign
         }
 
         return $query
-            ->select('users.*')
-            ->addSelect('s.inactive_reminder_opted_out as subscription_inactive_reminder_opted_out')
-            ->leftJoin(RetentionSubscription::TABLE.' as s', 's.user_id', '=', 'users.id')
             ->where(function (Builder $inner) {
                 $inner
                     ->whereNull('s.inactive_reminder_opted_out')

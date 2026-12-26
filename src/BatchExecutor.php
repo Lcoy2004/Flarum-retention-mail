@@ -95,16 +95,14 @@ class BatchExecutor
      */
     public function run(Campaign $campaign): array
     {
-        // SMTP 账号级故障（被锁/限流）的全局冷却：冷却期内一次连接都不发起，
-        // 避免持续撞接口把临时锁定拖成长期封禁。
-        if ($this->guard->cooldownUntil() !== null) {
+        // 活动在排队期间被管理员关闭：直接返回，避免对整份名单逐人复查跳过。
+        if (! $campaign->isEnabled()) {
             return ['sent' => 0, 'failed' => 0];
         }
 
-        // Quota check first, without the lock: when the windows are spent
-        // there is nothing to do, and skipping the lock entirely avoids
-        // waking a second pass just to tell it to go away.
-        if ($this->rateLimiter->remaining() <= 0) {
+        // SMTP 账号级故障（被锁/限流）的全局冷却：冷却期内一次连接都不发起，
+        // 避免持续撞接口把临时锁定拖成长期封禁。
+        if ($this->guard->cooldownUntil() !== null) {
             return ['sent' => 0, 'failed' => 0];
         }
 
@@ -140,9 +138,13 @@ class BatchExecutor
         $batchSize = $this->rateLimiter->batchSize();
         $messageInterval = $this->rateLimiter->messageInterval();
         $lastSent = $this->rateLimiter->lastSentAt();
-        $lastAttemptAt = $lastSent === null ? null : (float) $lastSent->getTimestamp();
+        // send_log.sent_at 只精确到秒：实际发送可能发生在这 1 秒内的最后一刻。
+        // 按「该秒 + 1」作为上一封的最晚发送时间，宁可多等不到 1 秒，也不
+        // 因跨触发时低估间隔而让实际发送快于后台配置的安全节奏。
+        $lastAttemptAt = $lastSent === null ? null : (float) $lastSent->getTimestamp() + 1.0;
         $runStartedAt = microtime(true);
-        // 配额进入循环只读一次，锁内按实际送达数本地递减（见下方）。
+        // 配额进入循环只读一次（在锁内，避免锁外预检查重复跑一次窗口聚合），
+        // 之后按实际送达数本地递减（见下方）。
         $remaining = $this->rateLimiter->remaining();
         $consecutiveFailures = 0;
         $aborted = false;
@@ -151,7 +153,8 @@ class BatchExecutor
         $stoppedByBudget = false;
         $lastLockRefresh = time();
 
-        while ($remaining > 0) {
+        // 运行中管理员关闭活动时及时停手，不继续逐批取人再逐个跳过。
+        while ($remaining > 0 && $campaign->isEnabled()) {
             $allowed = min($batchSize, $remaining);
             $recipients = $campaign->recipients($allowed, array_keys($skipUserIds));
 
@@ -184,9 +187,36 @@ class BatchExecutor
                     continue;
                 }
 
+                // 先等待再渲染：预算到点时不会白白渲染一封最终不发的邮件，
+                // 长间隔期间也不持有渲染结果。等待缩短不了安全间隔，因为
+                // 基准仍是上一封实际发送时间，渲染耗时只会让间隔更长。
+                $wait = $this->pacingWait($messageInterval, $lastAttemptAt);
+
+                if ($wait > 0) {
+                    // 等待会超出剩余预算：本次先不发这一封，也不记为失败，
+                    // 下一个槽位重新计算等待时间。
+                    if (microtime(true) - $runStartedAt + $wait >= self::RUN_BUDGET_SECONDS) {
+                        $stoppedByBudget = true;
+
+                        break;
+                    }
+
+                    // 仅当等待可能把执行锁拖到剩余租期以内时才提前续期；
+                    // 常规的零点几秒节奏不再逐封读写缓存锁，顶部每分钟续期
+                    // 足以覆盖短间隔与慢速重试。预算上限本身小于锁 TTL，
+                    // 续期后等待期间锁不会过期。
+                    if (time() - $lastLockRefresh + $wait >= self::LOCK_TTL_SECONDS - 30) {
+                        $this->refreshLock($lock);
+                        $lastLockRefresh = time();
+                    }
+
+                    usleep((int) round($wait * 1_000_000));
+                }
+
+                $composeFailed = false;
+
                 try {
                     $payload = $campaign->compose($user);
-                    $composeFailed = false;
                 } catch (Throwable $e) {
                     // 渲染失败是确定性错误：记为失败但不重试、也不计入 SMTP 投递失败。
                     $this->fail($campaign, $user, $e);
@@ -197,40 +227,20 @@ class BatchExecutor
                 if ($payload === null) {
                     $result = self::RESULT_FAILED;
                 } else {
-                    $wait = $this->pacingWait($messageInterval, $lastAttemptAt);
-
-                    if ($wait > 0) {
-                        // 等待会超出剩余预算：本次先不发这一封，也不记为失败，
-                        // 下一个槽位重新计算等待时间。
-                        if (microtime(true) - $runStartedAt + $wait >= self::RUN_BUDGET_SECONDS) {
-                            $stoppedByBudget = true;
-
-                            break;
-                        }
-
-                        // 长等待可能跨过锁续期间隔，等待前后各续期一次。
-                        $this->refreshLock($lock);
-                        $lastLockRefresh = time();
-                        usleep((int) round($wait * 1_000_000));
-                        $this->refreshLock($lock);
-                        $lastLockRefresh = time();
-                    }
-
                     $result = $this->sendWithRetry($campaign, $user, $payload);
                     $lastAttemptAt = microtime(true);
                 }
 
-                if ($result === self::RESULT_BLOCKED) {
+                if ($result === self::RESULT_BLOCKED || $result === self::RESULT_FAILED) {
                     $failed++;
                     $skipUserIds[$user->id] = true;
-                    $guardTripped = true;
 
-                    break;
-                }
+                    if ($result === self::RESULT_BLOCKED) {
+                        $guardTripped = true;
 
-                if ($result === self::RESULT_FAILED) {
-                    $failed++;
-                    $skipUserIds[$user->id] = true;
+                        break;
+                    }
+
                     $consecutiveFailures++;
 
                     if ($consecutiveFailures >= self::MAX_CONSECUTIVE_FAILURES) {

@@ -79,32 +79,9 @@ class DigestCampaign extends AbstractCampaign
         return CampaignType::Digest;
     }
 
-    public function isPending(): bool
-    {
-        if (! $this->isEnabled()) {
-            return false;
-        }
-
-        return $this->query()->exists();
-    }
-
     public function isEnabled(): bool
     {
         return (bool) $this->settings->get(self::PREFIX.'enabled');
-    }
-
-    public function recipients(int $limit, array $excludeUserIds = [], int $offset = 0): Collection
-    {
-        $query = $this->query();
-
-        if ($excludeUserIds !== []) {
-            $query->whereNotIn('users.id', $excludeUserIds);
-        }
-
-        /** @var Collection<int, User> $recipients */
-        $recipients = $query->orderBy('users.id')->offset($offset)->limit($limit)->get();
-
-        return $recipients;
     }
 
     public function compose(User $user): MailPayload
@@ -218,15 +195,8 @@ class DigestCampaign extends AbstractCampaign
         $sendPoint = $this->sendPoint();
         $defaultOptIn = $this->defaultOptIn();
 
-        return User::query()
-            ->select('users.*')
-            ->addSelect('s.digest_enabled as subscription_digest_enabled')
-            ->where('is_email_confirmed', true)
-            // 邮箱为空（异常数据或被匿名化的账户）无法投递，不纳入收件人；
-            // MySQL 中 NULL <> '' 为假，空值与 NULL 一并排除。
-            ->where('users.email', '<>', '')
+        return $this->audienceQuery('digest_enabled')
             ->where('joined_at', '<=', $sendPoint)
-            ->leftJoin(RetentionSubscription::TABLE.' as s', 's.user_id', '=', 'users.id')
             ->where(function (Builder $inner) use ($defaultOptIn) {
                 // NULL digest_enabled means "inherit the default": the row
                 // usually exists only because a reminder timestamp was set.

@@ -53,7 +53,7 @@ class AudienceController implements RequestHandlerInterface
                 $this->pageParam($params, 'digestPage')
             ) + [
                 // 下一个周切点：管理员关心的"下一次按计划什么时候发"。
-                'nextSendPoint' => resolve(DigestAnchor::class)->sendPoint()->copy()->addWeek()->format('Y-m-d H:i'),
+                'nextSendPoint' => resolve(DigestAnchor::class)->nextSendPoint()->format('Y-m-d H:i'),
             ],
             'suppressed' => $this->suppressed(),
         ]);

@@ -65,4 +65,12 @@ class DigestAnchor
 
         return $sendPoint;
     }
+
+    /**
+     * 下一次周切点，供后台展示「预计下次发送时间」。
+     */
+    public function nextSendPoint(?Carbon $now = null): Carbon
+    {
+        return $this->sendPoint($now)->addWeek();
+    }
 }

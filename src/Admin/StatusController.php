@@ -58,7 +58,7 @@ class StatusController implements RequestHandlerInterface
 
             if ($type === CampaignType::Digest) {
                 // 下一个周切点：管理员关心的"下一次按计划什么时候发"。
-                $row['nextSendPoint'] = resolve(DigestAnchor::class)->sendPoint()->copy()->addWeek()->format('Y-m-d H:i');
+                $row['nextSendPoint'] = resolve(DigestAnchor::class)->nextSendPoint()->format('Y-m-d H:i');
             }
 
             $campaigns[$type->value] = $row;
