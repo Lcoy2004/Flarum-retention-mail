@@ -121,6 +121,9 @@ lcoy-retention-mail:
       cooldown_reason_: "原因：SMTP 暂时不可用。"
       cooldown_until: "预计自动恢复：{until}。"
       cooldown_trips: "已连续触发 {trips} 次保护。"
+      test_send: 发送测试邮件
+      test_help: "使用所选模板的真实渲染内容，仅发送到当前管理员邮箱；不占用每日配额、不写入发送记录，也不受发信冷却限制，发送成功后会解除当前冷却。"
+      test_sent: "测试邮件（{campaign}）已发送至 {email}。"
 
     reports:
       history_title: 发送历史

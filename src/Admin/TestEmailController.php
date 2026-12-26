@@ -1,0 +1,101 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is part of lcoy/retention-mail.
+ *
+ * Copyright (c) 2026 Lcoy.
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace Lcoy\RetentionMail\Admin;
+
+use Flarum\Foundation\ValidationException;
+use Flarum\Http\RequestUtil;
+use Lcoy\RetentionMail\Campaign\DigestCampaign;
+use Lcoy\RetentionMail\Campaign\InactiveCampaign;
+use Lcoy\RetentionMail\CampaignType;
+use Lcoy\RetentionMail\Mail\CampaignMailer;
+use Lcoy\RetentionMail\Mail\SmtpGuard;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Server\RequestHandlerInterface;
+use Throwable;
+
+/**
+ * 后台「发送测试邮件」：用所选活动的真实模板渲染，经当前配置的扩展发信
+ * 通道（独立 SMTP 或 Flarum 默认 mailer）只发给当前登录管理员。
+ *
+ * 测试邮件不占用每日配额、不写入发送记录、也不更新活动去重时间戳，因此
+ * 不会影响正式调度；但发送失败会按账号级故障触发全局冷却保护，发送成功
+ * 则清零冷却与升级计数，方便管理员修复配置后立即验证并恢复自动发送。
+ */
+class TestEmailController implements RequestHandlerInterface
+{
+    public function __construct(
+        private readonly InactiveCampaign $inactive,
+        private readonly DigestCampaign $digest,
+        private readonly CampaignMailer $mailer,
+        private readonly SmtpGuard $guard,
+    ) {
+    }
+
+    public function handle(ServerRequestInterface $request): ResponseInterface
+    {
+        $actor = RequestUtil::getActor($request);
+        $actor->assertAdmin();
+
+        $body = $request->getParsedBody();
+        $body = is_array($body) ? $body : [];
+
+        $rawCampaign = $body['campaign'] ?? CampaignType::Inactive->value;
+        $type = is_string($rawCampaign) ? CampaignType::tryFrom($rawCampaign) : null;
+
+        if ($type === null) {
+            throw new ValidationException(['campaign' => '活动类型无效，应为 inactive 或 digest。']);
+        }
+
+        $email = trim((string) $actor->email);
+
+        if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            throw new ValidationException(['email' => '当前管理员账号未配置有效邮箱，无法发送测试邮件。']);
+        }
+
+        $campaign = match ($type) {
+            CampaignType::Inactive => $this->inactive,
+            CampaignType::Digest => $this->digest,
+        };
+
+        try {
+            $payload = $campaign->compose($actor);
+            $this->mailer->send($actor, $payload);
+        } catch (Throwable $error) {
+            $kind = $this->guard->classify($error);
+
+            if (in_array($kind, [SmtpGuard::KIND_AUTH, SmtpGuard::KIND_RATE_LIMIT, SmtpGuard::KIND_CONFIG], true)) {
+                $this->guard->trip($kind);
+            }
+
+            $detail = trim(SmtpGuard::describe($error));
+            $detail = $detail === '' ? $error::class : $detail;
+
+            if (mb_strlen($detail) > 500) {
+                $detail = mb_substr($detail, 0, 500).'…';
+            }
+
+            throw new ValidationException(['testEmail' => '测试邮件发送失败：'.$detail]);
+        }
+
+        // 手动测试成功即确认当前通道可用：解除既有冷却与累计升级次数。
+        $this->guard->recordSuccess();
+
+        return Json::respond([
+            'ok' => true,
+            'campaign' => $type->value,
+            'sentTo' => $email,
+        ]);
+    }
+}

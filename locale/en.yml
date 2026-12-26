@@ -121,6 +121,9 @@ lcoy-retention-mail:
       cooldown_reason_: "Reason: SMTP is temporarily unavailable."
       cooldown_until: "Expected automatic recovery: {until}."
       cooldown_trips: "Protection has tripped {trips} time(s) in a row."
+      test_send: Send test email
+      test_help: "Renders the selected template and sends it only to the current admin email. It does not use the daily quota or send history and bypasses the send cooldown; a successful test clears the cooldown."
+      test_sent: "Test email ({campaign}) sent to {email}."
 
     reports:
       history_title: Sending history

@@ -174,7 +174,7 @@ class SmtpGuard
     }
 
     /**
-     * 最近一次触发冷却的原因（KIND_AUTH / KIND_RATE_LIMIT / KIND_DELIVERY）。
+     * 最近一次触发冷却的原因（KIND_AUTH / KIND_RATE_LIMIT / KIND_DELIVERY / KIND_CONFIG）。
      */
     public function lastReason(): string
     {
@@ -229,9 +229,10 @@ class SmtpGuard
     }
 
     /**
-     * 展开异常链拼接文案：Symfony Mailer 常把 SMTP 响应码包在内层异常里。
+     * 完整异常链摘要（含底层 SMTP 响应），用于分类、日志与后台测试反馈。
+     * Symfony Mailer 常把 SMTP 响应码包在内层异常里。
      */
-    private static function describe(Throwable $error): string
+    public static function describe(Throwable $error): string
     {
         $parts = [];
         $current = $error;

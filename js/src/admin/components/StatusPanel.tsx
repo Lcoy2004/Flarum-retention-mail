@@ -2,7 +2,7 @@ import app from 'flarum/admin/app';
 import Component from 'flarum/common/Component';
 import Button from 'flarum/common/components/Button';
 import type Mithril from 'mithril';
-import { endpoint } from '../api';
+import { endpoint, sendTestEmail, type CampaignChoice } from '../api';
 
 interface CampaignState {
   enabled: boolean;
@@ -32,13 +32,16 @@ const trans = (key: string, params: Record<string, unknown> = {}) => app.transla
 /**
  * 后台「运行状态」：一眼看清扩展当前是正常、冷却、停止还是配额受限。
  *
- * 判定全部在服务端完成（见 StatusController），这里只负责展示与手动刷新；
- * 刷新按钮会重新请求接口，适合管理员刚改完 SMTP 或开关后确认状态。
+ * 判定全部在服务端完成（见 StatusController），这里负责展示、手动刷新与
+ * 发送测试邮件；测试按钮用当前模板真实渲染并只发给当前管理员，便于确认
+ * SMTP 配置与排版效果。
  */
 export default class StatusPanel extends Component {
   private data: StatusPayload | null = null;
   private loading = true;
   private loadFailed = false;
+  private testCampaign: CampaignChoice = 'inactive';
+  private testing = false;
 
   oninit(vnode: Mithril.Vnode): void {
     super.oninit(vnode);
@@ -58,6 +61,30 @@ export default class StatusPanel extends Component {
       this.loadFailed = true;
     } finally {
       this.loading = false;
+      m.redraw();
+    }
+  }
+
+  private async sendTest(): Promise<void> {
+    if (this.testing) return;
+
+    this.testing = true;
+    m.redraw();
+
+    try {
+      const result = await sendTestEmail(this.testCampaign);
+      app.alerts.show(
+        { type: 'success' },
+        trans('test_sent', {
+          campaign: trans('campaign_' + result.campaign),
+          email: result.sentTo,
+        })
+      );
+      await this.load();
+    } catch {
+      // 失败详情（SMTP 响应、配置错误等）由 Flarum 请求层统一弹出。
+    } finally {
+      this.testing = false;
       m.redraw();
     }
   }
@@ -101,6 +128,23 @@ export default class StatusPanel extends Component {
           <Button className="Button Button--text RetentionMailStatus-refresh" loading={this.loading} onclick={() => this.load()}>
             {trans('refresh')}
           </Button>
+        </div>
+
+        <div className="RetentionMailStatus-test">
+          <select
+            className="FormControl"
+            value={this.testCampaign}
+            onchange={(e: Event) => {
+              this.testCampaign = (e.target as HTMLSelectElement).value === 'digest' ? 'digest' : 'inactive';
+            }}
+          >
+            <option value="inactive">{trans('campaign_inactive')}</option>
+            <option value="digest">{trans('campaign_digest')}</option>
+          </select>
+          <Button className="Button" loading={this.testing} onclick={() => this.sendTest()}>
+            {trans('test_send')}
+          </Button>
+          <span className="helpText">{trans('test_help')}</span>
         </div>
 
         {!data && this.loading ? <div className="RetentionMailReports-empty">{trans('loading')}</div> : null}

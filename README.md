@@ -120,7 +120,11 @@ The extension page opens with a live **Runtime status** panel: an overall
 badge (normal, cooling down, stopped, or rate limited), each campaign's
 on/off switch and whether recipients are currently due, plus the SMTP
 protection state (reason, automatic recovery time, consecutive trips) and the
-remaining sending quota, with a refresh button.
+remaining sending quota, with a refresh button. The same panel has a
+**Send test email** button: pick win-back or digest, and the real template is
+rendered and sent only to the current admin email through the configured
+extension mailer. Test mail does not consume quotas or write send history, and
+a successful test clears any active send cooldown.
 
 Below the settings it ends with two more live panels:
 
@@ -240,7 +244,7 @@ touching anything.
 
 ### 后台管理面板
 
-设置页顶部有一块实时**运行状态**面板：整体状态徽章（正常 / 冷却中 / 已停止 / 配额受限）、两个活动的开关与当前是否有到期收件人、SMTP 保护状态（触发原因、自动恢复时间、连续触发次数）与剩余发送配额，并带刷新按钮。
+设置页顶部有一块实时**运行状态**面板：整体状态徽章（正常 / 冷却中 / 已停止 / 配额受限）、两个活动的开关与当前是否有到期收件人、SMTP 保护状态（触发原因、自动恢复时间、连续触发次数）与剩余发送配额，并带刷新按钮。面板内还有**发送测试邮件**按钮：选择召回或周报后，用真实模板渲染并经扩展当前发信通道（独立 SMTP 或 Flarum 默认邮箱）只发给当前管理员邮箱；测试邮件不占每日配额、不写发送历史，发送成功会解除当前发信冷却。
 
 设置页底部还有两块实时面板：
 

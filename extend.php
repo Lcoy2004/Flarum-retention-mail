@@ -21,6 +21,7 @@ use Lcoy\RetentionMail\Admin\HistoryController;
 use Lcoy\RetentionMail\Admin\StatusController;
 use Lcoy\RetentionMail\Admin\SuppressionController;
 use Lcoy\RetentionMail\Admin\TemplatesController;
+use Lcoy\RetentionMail\Admin\TestEmailController;
 use Lcoy\RetentionMail\Api\UserResourceFields;
 use Lcoy\RetentionMail\Console\ProcessCommand;
 use Lcoy\RetentionMail\Forum\Controller\UnsubscribeActionController;
@@ -76,7 +77,8 @@ return [
         ->get('/retention-mail/history', 'lcoy-retention-mail.history', HistoryController::class)
         ->get('/retention-mail/audience', 'lcoy-retention-mail.audience', AudienceController::class)
         ->get('/retention-mail/templates', 'lcoy-retention-mail.templates', TemplatesController::class)
-        ->post('/retention-mail/suppression', 'lcoy-retention-mail.suppression', SuppressionController::class),
+        ->post('/retention-mail/suppression', 'lcoy-retention-mail.suppression', SuppressionController::class)
+        ->post('/retention-mail/test-email', 'lcoy-retention-mail.test-email', TestEmailController::class),
 
     // 后台设置默认值：主题/正文/导语/页脚留空表示使用当前语言的默认模板。
     (new Extend\Settings())
