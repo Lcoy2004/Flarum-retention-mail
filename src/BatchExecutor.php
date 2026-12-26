@@ -144,7 +144,7 @@ class BatchExecutor
 
         while ($remaining > 0) {
             $allowed = min($batchSize, $remaining);
-            $recipients = $campaign->recipients($allowed, array_keys($skipUserIds));
+            $recipients = $campaign->recipients($allowed, $skipUserIds === [] ? [] : array_keys($skipUserIds));
 
             if ($recipients->isEmpty()) {
                 break;

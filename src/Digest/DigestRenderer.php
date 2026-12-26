@@ -77,16 +77,23 @@ class DigestRenderer
      */
     public function render(string $locale, array $data, array $personal, User $user, string $unsubscribeUrl): MailPayload
     {
-        // 收件人按自己的语言收到周报，与核心通知邮件一致。
+        // 收件人按自己的语言收到周报，与核心通知邮件一致。连续收件人
+        // 多为站点默认语言，已是当前语言时省掉切换与还原。
         $previous = $this->translator->getLocale();
-        $this->translator->setLocale($locale);
+        $switched = $previous !== $locale;
+
+        if ($switched) {
+            $this->translator->setLocale($locale);
+        }
 
         try {
             $subject = $this->subjectFor($locale);
             $body = $this->buildBody($locale, $data, $personal);
             $text = $this->buildText($locale, $data, $personal);
         } finally {
-            $this->translator->setLocale($previous);
+            if ($switched) {
+                $this->translator->setLocale($previous);
+            }
         }
 
         $placeholders = $this->placeholders->placeholders($user, $unsubscribeUrl);

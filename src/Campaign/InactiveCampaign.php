@@ -39,6 +39,9 @@ class InactiveCampaign extends AbstractCampaign
     /** @var array<string, array{subject: string, body: string, text: string}> */
     private array $templatesByLocale = [];
 
+    /** @var int[]|null 本次运行内不变，避免每批重复解析排除组设置 */
+    private ?array $excludedGroups = null;
+
     public function __construct(
         SettingsRepositoryInterface $settings,
         private readonly TemplateRenderer $renderer,
@@ -183,9 +186,13 @@ class InactiveCampaign extends AbstractCampaign
      */
     private function excludedGroups(): array
     {
+        if ($this->excludedGroups !== null) {
+            return $this->excludedGroups;
+        }
+
         $raw = (string) $this->settings->get(self::PREFIX.'exclude_groups', '');
 
-        return array_values(array_filter(array_map(
+        return $this->excludedGroups = array_values(array_filter(array_map(
             static fn (string $id): int => (int) trim($id),
             explode(',', $raw)
         ), static fn (int $id): bool => $id > 0));
