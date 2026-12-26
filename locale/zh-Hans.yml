@@ -34,7 +34,7 @@ lcoy-retention-mail:
       digest_sections_label: 周报内容区块
       digest_sections_help: "选择要包含的内容块。收件人只能看到游客可见的内容——隐藏或受限的讨论绝不会出现。"
       digest_max_discussions_label: 每个区块的讨论数
-      digest_max_discussions_help: "「新讨论」与「活跃讨论」区块最多列出的讨论数量。默认 8。"
+      digest_max_discussions_help: "「关注的主题」与「活跃讨论」区块最多列出的讨论数量。默认 8。"
       digest_default_opt_in_label: 默认订阅周报
       digest_default_opt_in_help: "开启时，所有未主动退出的用户默认收到周报；关闭时，仅主动订阅的用户收到。之后的修改只影响未做过明确选择的用户。"
       # -- 共享发送限制 --------------------------------------------------------
@@ -171,7 +171,7 @@ lcoy-retention-mail:
 
   forum:
     digest_toggle_label: 论坛每周周报
-    digest_toggle_help: "每周收到一封邮件，汇总新讨论、活跃讨论、新成员与社区统计。"
+    digest_toggle_help: "每周收到一封邮件，汇总关注的主题、活跃讨论、我的互动与社区统计。"
     digest_toggle_saved: 偏好已更新。
 
   mail:

@@ -2,14 +2,14 @@ import app from 'flarum/admin/app';
 import Component from 'flarum/common/Component';
 import Button from 'flarum/common/components/Button';
 import type Mithril from 'mithril';
-import { endpoint, setSuppressed } from '../api';
+import { endpoint, setSuppressed, type CampaignChoice } from '../api';
 
 interface HistoryRow {
   id: number;
   userId: number;
   username: string;
   email: string;
-  campaign: 'inactive' | 'digest';
+  campaign: CampaignChoice;
   status: 'sent' | 'failed';
   error: string | null;
   sentAt: string | null;

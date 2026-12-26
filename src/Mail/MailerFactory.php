@@ -40,7 +40,7 @@ use Symfony\Component\Mailer\Transport\Smtp\Stream\SocketStream;
  */
 class MailerFactory
 {
-    public const PREFIX = 'lcoy-retention-mail.smtp.';
+    private const PREFIX = 'lcoy-retention-mail.smtp.';
 
     /** SMTP 连接/读写超时（秒）：避免对端无响应时长时间占住队列任务 */
     private const CONNECT_TIMEOUT_SECONDS = 15;
@@ -82,7 +82,7 @@ class MailerFactory
     /**
      * 管理员是否开启了扩展独立 SMTP。
      */
-    public function usesCustomSmtp(): bool
+    private function usesCustomSmtp(): bool
     {
         return (bool) $this->settings->get(self::PREFIX.'enabled', false);
     }

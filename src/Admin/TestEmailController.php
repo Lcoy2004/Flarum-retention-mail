@@ -75,7 +75,7 @@ class TestEmailController implements RequestHandlerInterface
         } catch (Throwable $error) {
             $kind = $this->guard->classify($error);
 
-            if (in_array($kind, [SmtpGuard::KIND_AUTH, SmtpGuard::KIND_RATE_LIMIT, SmtpGuard::KIND_CONFIG], true)) {
+            if (SmtpGuard::shouldTrip($kind)) {
                 $this->guard->trip($kind);
             }
 

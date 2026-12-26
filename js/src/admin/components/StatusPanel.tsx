@@ -89,7 +89,7 @@ export default class StatusPanel extends Component {
     }
   }
 
-  private campaignRow(scope: 'inactive' | 'digest', state: CampaignState): Mithril.Children {
+  private campaignRow(scope: CampaignChoice, state: CampaignState): Mithril.Children {
     return (
       <tr key={scope}>
         <td>

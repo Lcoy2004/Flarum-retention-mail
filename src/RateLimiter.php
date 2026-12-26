@@ -66,15 +66,7 @@ class RateLimiter
     public function remaining(): int
     {
         /** @var array<int, int> 窗口秒数 => 上限 */
-        $windows = [];
-
-        foreach (self::WINDOWS as $key => $seconds) {
-            $limit = $this->limit($key);
-
-            if ($limit > 0) {
-                $windows[$seconds] = $limit;
-            }
-        }
+        $windows = $this->activeWindows();
 
         if ($windows === []) {
             return PHP_INT_MAX;
@@ -140,12 +132,8 @@ class RateLimiter
         $pause = max(0.0, (float) $this->settings->get(self::PREFIX.'seconds_between_batches', 15));
         $interval = $pause > 0 ? $pause / $this->batchSize() : 0.0;
 
-        foreach (self::WINDOWS as $key => $seconds) {
-            $limit = $this->limit($key);
-
-            if ($limit > 0) {
-                $interval = max($interval, $seconds / $limit);
-            }
+        foreach ($this->activeWindows() as $seconds => $limit) {
+            $interval = max($interval, $seconds / $limit);
         }
 
         return $interval;
@@ -174,6 +162,26 @@ class RateLimiter
         } catch (Throwable) {
             return null;
         }
+    }
+
+    /**
+     * 已启用的限额窗口：窗口秒数 => 上限。0 表示不限，不参与配额与节奏计算。
+     *
+     * @return array<int, int>
+     */
+    private function activeWindows(): array
+    {
+        $windows = [];
+
+        foreach (self::WINDOWS as $key => $seconds) {
+            $limit = $this->limit($key);
+
+            if ($limit > 0) {
+                $windows[$seconds] = $limit;
+            }
+        }
+
+        return $windows;
     }
 
     private function limit(string $key): int

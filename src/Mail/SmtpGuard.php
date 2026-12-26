@@ -184,6 +184,14 @@ class SmtpGuard
     }
 
     /**
+     * 该故障类型是否属于账号级故障：需要立即触发全局冷却而不是继续重试。
+     */
+    public static function shouldTrip(string $kind): bool
+    {
+        return in_array($kind, [self::KIND_AUTH, self::KIND_RATE_LIMIT, self::KIND_CONFIG], true);
+    }
+
+    /**
      * 触发全局冷却：按故障类型取基础时长，连续触发按 2 的幂指数升级，
      * 封顶 24 小时。返回冷却截止时间。
      */

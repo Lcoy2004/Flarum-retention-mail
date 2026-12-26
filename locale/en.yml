@@ -34,7 +34,7 @@ lcoy-retention-mail:
       digest_sections_label: Digest sections
       digest_sections_help: "Which content blocks to include. Each recipient only ever sees content a guest could see — hidden or restricted discussions never appear."
       digest_max_discussions_label: Discussions per section
-      digest_max_discussions_help: "How many discussions to list at most in the new and active sections. (default: 8)"
+      digest_max_discussions_help: "How many discussions to list at most in the followed and active sections. (default: 8)"
       digest_default_opt_in_label: Subscribe users by default
       digest_default_opt_in_help: "When on, every user receives the digest unless they opt out in their account settings. When off, only users who actively subscribe do. Later changes apply to users who have not made an explicit choice."
       # -- Shared sending limits ----------------------------------------------
@@ -171,7 +171,7 @@ lcoy-retention-mail:
 
   forum:
     digest_toggle_label: Weekly forum digest
-    digest_toggle_help: Receive one email per week with new and active discussions, new members and community stats.
+    digest_toggle_help: Receive one email per week with followed and active discussions, your interactions and community stats.
     digest_toggle_saved: Preferences updated.
 
   mail:

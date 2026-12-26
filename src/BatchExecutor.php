@@ -328,7 +328,7 @@ class BatchExecutor
                 // 账号被锁 / 认证失败 / 服务商限流 / 独立 SMTP 配置无效：
                 // 继续重试或换下一个收件人只会加深风控或空耗队列。记录一次
                 // 失败、触发全局冷却并中止本轮。
-                if (in_array($kind, [SmtpGuard::KIND_AUTH, SmtpGuard::KIND_RATE_LIMIT, SmtpGuard::KIND_CONFIG], true)) {
+                if (SmtpGuard::shouldTrip($kind)) {
                     $this->fail($campaign, $user, $e);
                     $until = $this->guard->trip($kind);
                     $this->logError('[lcoy/retention-mail] SMTP '.$kind.' failure; sending paused until '.$until->toDateTimeString().'.', [
@@ -467,7 +467,7 @@ class BatchExecutor
             // 无锁支持（自定义缓存驱动）：不阻塞执行。配额仍精确（读发送
             // 日志），只是两个重叠的执行可能选中同一个收件人，最坏情况下
             // 一位用户收到重复邮件。NoLock 自带全部空操作实现。
-            return new NoLock('lcoy-retention-mail:executor', 0);
+            return new NoLock(self::LOCK_KEY, 0);
         }
 
         $lock = $store->lock(self::LOCK_KEY, self::LOCK_TTL_SECONDS);

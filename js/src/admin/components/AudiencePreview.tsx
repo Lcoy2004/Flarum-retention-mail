@@ -2,7 +2,7 @@ import app from 'flarum/admin/app';
 import Component from 'flarum/common/Component';
 import Button from 'flarum/common/components/Button';
 import type Mithril from 'mithril';
-import { endpoint, setSuppressed } from '../api';
+import { endpoint, setSuppressed, type CampaignChoice } from '../api';
 
 interface AudienceUser {
   userId: number;
@@ -49,7 +49,7 @@ export default class AudiencePreview extends Component {
   private loadFailed = false;
   private busy = '';
   /** 两个活动的收件人名单各自独立分页；后端按这些页码返回对应一页。 */
-  private pages: Record<'inactive' | 'digest', number> = { inactive: 1, digest: 1 };
+  private pages: Record<CampaignChoice, number> = { inactive: 1, digest: 1 };
 
   oninit(vnode: Mithril.Vnode): void {
     super.oninit(vnode);
@@ -86,12 +86,12 @@ export default class AudiencePreview extends Component {
   /**
    * 翻动某个活动的名单页，静默刷新。
    */
-  private async gotoPage(scope: 'inactive' | 'digest', page: number): Promise<void> {
+  private async gotoPage(scope: CampaignChoice, page: number): Promise<void> {
     this.pages[scope] = page;
     await this.load(true);
   }
 
-  private async change(userId: number, scope: 'inactive' | 'digest', suppressed: boolean): Promise<void> {
+  private async change(userId: number, scope: CampaignChoice, suppressed: boolean): Promise<void> {
     const key = scope + ':' + userId;
     this.busy = key;
     m.redraw();
@@ -128,7 +128,7 @@ export default class AudiencePreview extends Component {
     );
   }
 
-  private campaignCard(scope: 'inactive' | 'digest', title: Mithril.Children, report: CampaignReport): Mithril.Children {
+  private campaignCard(scope: CampaignChoice, title: Mithril.Children, report: CampaignReport): Mithril.Children {
     return (
       <div className="RetentionMailReports-card" key={scope}>
         <div className="RetentionMailReports-cardHead">

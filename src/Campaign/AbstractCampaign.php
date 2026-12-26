@@ -64,10 +64,11 @@ abstract class AbstractCampaign implements Campaign
             'total' => $total,
             'page' => $page,
             'pageCount' => $pageCount,
-            // 无人可发时不必再跑一次收件人查询。
+            // 无人可发时不必再跑一次收件人查询；计数用的是 clone，原查询
+            // 未被消耗，直接取出当前页即可。
             'users' => $total === 0
                 ? new Collection()
-                : $this->recipientsFromQuery(clone $query, $limit, [], ($page - 1) * $limit),
+                : $this->recipientsFromQuery($query, $limit, [], ($page - 1) * $limit),
         ];
     }
 

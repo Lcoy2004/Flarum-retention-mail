@@ -9,7 +9,7 @@ import app from 'flarum/admin/app';
  */
 
 export type CampaignScope = 'inactive' | 'digest' | 'all';
-export type CampaignChoice = 'inactive' | 'digest';
+export type CampaignChoice = Exclude<CampaignScope, 'all'>;
 
 export interface TestEmailResult {
   ok: boolean;
