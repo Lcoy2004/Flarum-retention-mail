@@ -1,0 +1,163 @@
+import app from 'flarum/admin/app';
+import Component from 'flarum/common/Component';
+import Button from 'flarum/common/components/Button';
+import type Mithril from 'mithril';
+import { endpoint } from '../api';
+
+interface CampaignState {
+  enabled: boolean;
+  pending: boolean;
+  nextSendPoint?: string;
+}
+
+interface StatusPayload {
+  state: 'normal' | 'cooldown' | 'stopped' | 'limited';
+  guard: {
+    active: boolean;
+    reason: string;
+    until: string | null;
+    trips: number;
+  };
+  campaigns: {
+    inactive: CampaignState;
+    digest: CampaignState;
+  };
+  rate: {
+    remaining: number | null;
+  };
+}
+
+const trans = (key: string, params: Record<string, unknown> = {}) => app.translator.trans(`lcoy-retention-mail.admin.status.${key}`, params);
+
+/**
+ * 后台「运行状态」：一眼看清扩展当前是正常、冷却、停止还是配额受限。
+ *
+ * 判定全部在服务端完成（见 StatusController），这里只负责展示与手动刷新；
+ * 刷新按钮会重新请求接口，适合管理员刚改完 SMTP 或开关后确认状态。
+ */
+export default class StatusPanel extends Component {
+  private data: StatusPayload | null = null;
+  private loading = true;
+  private loadFailed = false;
+
+  oninit(vnode: Mithril.Vnode): void {
+    super.oninit(vnode);
+    void this.load();
+  }
+
+  private async load(): Promise<void> {
+    this.loading = true;
+    this.loadFailed = false;
+
+    try {
+      this.data = (await app.request({
+        method: 'GET',
+        url: endpoint('status'),
+      })) as unknown as StatusPayload;
+    } catch {
+      this.loadFailed = true;
+    } finally {
+      this.loading = false;
+      m.redraw();
+    }
+  }
+
+  private campaignRow(scope: 'inactive' | 'digest', state: CampaignState): Mithril.Children {
+    return (
+      <tr key={scope}>
+        <td>
+          <span className={'RetentionMailBadge RetentionMailBadge--' + scope}>{trans('campaign_' + scope)}</span>
+        </td>
+        <td>
+          <span className={'RetentionMailBadge RetentionMailBadge--' + (state.enabled ? 'sent' : 'off')}>
+            {state.enabled ? trans('enabled_on') : trans('enabled_off')}
+          </span>
+        </td>
+        <td>
+          {state.pending ? trans('pending_yes') : trans('pending_no')}
+          {scope === 'digest' && state.nextSendPoint ? (
+            <span className="RetentionMailReports-next RetentionMailStatus-next">
+              {' · '}
+              {trans('next_send', { time: state.nextSendPoint })}
+            </span>
+          ) : null}
+        </td>
+      </tr>
+    );
+  }
+
+  view(): Mithril.Children {
+    const data = this.data;
+
+    return (
+      <div className="RetentionMailReports RetentionMailStatus">
+        <div className="RetentionMailStatus-head">
+          <h3 className="RetentionMailSettings-heading">{trans('title')}</h3>
+          {data ? (
+            <span className={'RetentionMailBadge RetentionMailStatus-badge RetentionMailStatus-badge--' + data.state}>
+              {trans('state_' + data.state)}
+            </span>
+          ) : null}
+          <Button className="Button Button--text RetentionMailStatus-refresh" loading={this.loading} onclick={() => this.load()}>
+            {trans('refresh')}
+          </Button>
+        </div>
+
+        {!data && this.loading ? <div className="RetentionMailReports-empty">{trans('loading')}</div> : null}
+        {!data && !this.loading && this.loadFailed ? <div className="RetentionMailReports-empty">{trans('load_failed')}</div> : null}
+
+        {data ? (
+          <>
+            <p className="helpText">{trans('state_help_' + data.state)}</p>
+
+            {this.loadFailed ? (
+              <div className="RetentionMailReports-empty RetentionMailStatus-stale">{trans('load_failed')}</div>
+            ) : null}
+
+            <div className="RetentionMailReports-card">
+              <div className="RetentionMailReports-cardHead">
+                <strong>{trans('campaigns_title')}</strong>
+              </div>
+              <div className="RetentionMailReports-scroll">
+                <table className="RetentionMailTable">
+                  <thead>
+                    <tr>
+                      <th>{trans('col_campaign')}</th>
+                      <th>{trans('col_enabled')}</th>
+                      <th>{trans('col_pending')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {this.campaignRow('inactive', data.campaigns.inactive)}
+                    {this.campaignRow('digest', data.campaigns.digest)}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="RetentionMailReports-card">
+              <div className="RetentionMailReports-cardHead">
+                <strong>{trans('protection_title')}</strong>
+                <span className={'RetentionMailBadge RetentionMailBadge--' + (data.guard.active ? 'failed' : 'sent')}>
+                  {data.guard.active ? trans('protection_cooldown') : trans('protection_ok')}
+                </span>
+                <span className="RetentionMailReports-count">
+                  {data.rate.remaining === null ? trans('rate_unlimited') : trans('rate_remaining', { count: data.rate.remaining })}
+                </span>
+              </div>
+
+              {data.guard.active && data.guard.until ? (
+                <p className="helpText RetentionMailStatus-cooldown">
+                  {trans('cooldown_reason_' + data.guard.reason)} {trans('cooldown_until', { until: data.guard.until })}{' '}
+                  {trans('cooldown_trips', { trips: data.guard.trips })}
+                </p>
+              ) : (
+                <p className="helpText">{trans('protection_help')}</p>
+              )}
+            </div>
+          </>
+        ) : null}
+      </div>
+    );
+  }
+}

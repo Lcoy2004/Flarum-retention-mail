@@ -1,0 +1,95 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is part of lcoy/retention-mail.
+ *
+ * Copyright (c) 2026 Lcoy.
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace Lcoy\RetentionMail\Admin;
+
+use Flarum\Http\RequestUtil;
+use Lcoy\RetentionMail\Campaign\Campaign;
+use Lcoy\RetentionMail\CampaignType;
+use Lcoy\RetentionMail\Digest\DigestAnchor;
+use Lcoy\RetentionMail\Mail\SmtpGuard;
+use Lcoy\RetentionMail\RateLimiter;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Server\RequestHandlerInterface;
+
+/**
+ * 后台「运行状态」：一次请求汇总扩展的整体状态。
+ *
+ * 状态优先级：两个活动都停用 → stopped；有活动启用且 SMTP 处于保护冷却 →
+ * cooldown；启用中但当前配额已用尽 → limited；其余为 normal。判定统一放在
+ * 这里，前端只负责展示，避免面板与调度命令各自解释状态。
+ */
+class StatusController implements RequestHandlerInterface
+{
+    public function __construct(
+        private readonly RateLimiter $rateLimiter,
+        private readonly SmtpGuard $guard,
+    ) {
+    }
+
+    public function handle(ServerRequestInterface $request): ResponseInterface
+    {
+        RequestUtil::getActor($request)->assertAdmin();
+
+        $campaigns = [];
+        $enabledCount = 0;
+
+        foreach (CampaignType::cases() as $type) {
+            /** @var Campaign $campaign */
+            $campaign = resolve($type->campaignClass());
+            $enabled = $campaign->isEnabled();
+            $enabledCount += $enabled ? 1 : 0;
+
+            $row = [
+                'enabled' => $enabled,
+                'pending' => $enabled && $campaign->isPending(),
+            ];
+
+            if ($type === CampaignType::Digest) {
+                // 下一个周切点：管理员关心的"下一次按计划什么时候发"。
+                $row['nextSendPoint'] = resolve(DigestAnchor::class)->sendPoint()->copy()->addWeek()->format('Y-m-d H:i');
+            }
+
+            $campaigns[$type->value] = $row;
+        }
+
+        $guard = $this->guard->status();
+        $remaining = $this->rateLimiter->remaining();
+        $remaining = $remaining === PHP_INT_MAX ? null : $remaining;
+
+        if ($enabledCount === 0) {
+            $state = 'stopped';
+        } elseif ($guard['active']) {
+            $state = 'cooldown';
+        } elseif ($remaining === 0) {
+            $state = 'limited';
+        } else {
+            $state = 'normal';
+        }
+
+        return Json::respond([
+            'state' => $state,
+            'guard' => [
+                'active' => $guard['active'],
+                'reason' => $guard['reason'],
+                'until' => $guard['until']?->format('Y-m-d H:i:s'),
+                'trips' => $guard['trips'],
+            ],
+            'campaigns' => $campaigns,
+            'rate' => [
+                'remaining' => $remaining,
+            ],
+        ]);
+    }
+}

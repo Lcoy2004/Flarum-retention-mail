@@ -1,7 +1,7 @@
 import app from 'flarum/admin/app';
 
 /**
- * 管理面板三个数据端点的薄封装。
+ * 管理面板数据端点的薄封装（状态、发送历史、预计推送人群、模板等）。
  *
  * 都挂在 api 应用下（app.forum.attribute('apiUrl') 前缀），因此 CSRF 令牌、
  * 错误提示与重定向处理全部由 Flarum 的请求层负责——这里只做 URL 拼接与

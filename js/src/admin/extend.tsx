@@ -3,6 +3,7 @@ import app from 'flarum/admin/app';
 import SendHistory from './components/SendHistory';
 import AudiencePreview from './components/AudiencePreview';
 import PrefillDefaultTemplate from './components/PrefillDefaultTemplate';
+import StatusPanel from './components/StatusPanel';
 
 // Priorities (ItemList, high to low) give the settings page its three groups:
 // win-back campaign, weekly digest, sending limits. The `_label` and `_help`
@@ -32,6 +33,10 @@ const t = (key: string) => app.translator.trans(`lcoy-retention-mail.admin.setti
 const tText = (key: string): string => app.translator.trans(`lcoy-retention-mail.admin.settings.${key}`, PLACEHOLDERS, true);
 
 const extender = new Extend.Admin();
+
+// -- Runtime status --------------------------------------------------------
+// 面板置顶：管理员打开设置页第一眼就能确认扩展是正常、冷却、停止还是配额受限。
+extender.customSetting(() => <StatusPanel />, 110);
 
 // -- Win-back campaign ---------------------------------------------------
 extender.customSetting(() => <h3 className="RetentionMailSettings-heading">{t('group_inactive_label')}</h3>, 100);

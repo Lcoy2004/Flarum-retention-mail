@@ -18,6 +18,7 @@ use Flarum\Extend;
 use Illuminate\Console\Scheduling\Event;
 use Lcoy\RetentionMail\Admin\AudienceController;
 use Lcoy\RetentionMail\Admin\HistoryController;
+use Lcoy\RetentionMail\Admin\StatusController;
 use Lcoy\RetentionMail\Admin\SuppressionController;
 use Lcoy\RetentionMail\Admin\TemplatesController;
 use Lcoy\RetentionMail\Api\UserResourceFields;
@@ -67,10 +68,11 @@ return [
     (new Extend\ApiResource(UserResource::class))
         ->fields(UserResourceFields::class),
 
-    // 管理面板的数据端点：发送历史、预计推送人群、手动取消/恢复某人的推送。
-    // 挂在 api 应用下，因而自动获得 CSRF 校验与标准错误处理；权限在控制器
-    // 内用 assertAdmin() 收紧到管理员。
+    // 管理面板的数据端点：运行状态、发送历史、预计推送人群、手动取消/恢复
+    // 某人的推送。挂在 api 应用下，因而自动获得 CSRF 校验与标准错误处理；
+    // 权限在控制器内用 assertAdmin() 收紧到管理员。
     (new Extend\Routes('api'))
+        ->get('/retention-mail/status', 'lcoy-retention-mail.status', StatusController::class)
         ->get('/retention-mail/history', 'lcoy-retention-mail.history', HistoryController::class)
         ->get('/retention-mail/audience', 'lcoy-retention-mail.audience', AudienceController::class)
         ->get('/retention-mail/templates', 'lcoy-retention-mail.templates', TemplatesController::class)

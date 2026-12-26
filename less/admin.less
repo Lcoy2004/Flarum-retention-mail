@@ -264,4 +264,69 @@
     font-size: 12px;
     color: var(--muted-color);
   }
+
+  // -- 运行状态（置顶面板） ---------------------------------------------------
+  .RetentionMailStatus {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .RetentionMailStatus-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    width: 100%;
+    margin-bottom: 10px;
+
+    .RetentionMailSettings-heading {
+      flex: 1 1 auto;
+      width: auto;
+      margin: 0;
+      padding: 0;
+      border-top: 0;
+    }
+  }
+
+  .RetentionMailStatus-refresh {
+    margin-left: auto;
+  }
+
+  .RetentionMailStatus-badge {
+    font-size: 12px;
+    padding: 2px 9px;
+
+    &--normal {
+      color: #2f855a;
+      background: fade(#2f855a, 14%);
+    }
+
+    &--cooldown {
+      color: #b7791f;
+      background: fade(#b7791f, 16%);
+    }
+
+    &--stopped {
+      color: #718096;
+      background: fade(#a0aec0, 20%);
+    }
+
+    &--limited {
+      color: #c05621;
+      background: fade(#c05621, 14%);
+    }
+  }
+
+  .RetentionMailStatus-cooldown {
+    color: #b7791f;
+  }
+
+  .RetentionMailStatus-stale {
+    margin-bottom: 10px;
+  }
+
+  .RetentionMailStatus-next {
+    margin-left: 2px;
+  }
 }

@@ -61,6 +61,43 @@ lcoy-retention-mail:
       section_interactions: My interactions
       section_stats: Community stats
 
+    status:
+      title: Runtime status
+      refresh: Refresh
+      loading: Loading…
+      load_failed: Could not load the status. Please try again.
+      state_normal: Normal
+      state_cooldown: Cooling down
+      state_stopped: Stopped
+      state_limited: Rate limited
+      state_help_normal: "Everything is running: enabled campaigns are queued and sent automatically on their due 5-minute schedule slots."
+      state_help_cooldown: "SMTP protection is cooling down: nothing is queued or sent while it lasts. Sending resumes automatically afterwards, or run --reset-cooldown once the mailbox issue is fixed."
+      state_help_stopped: "Both win-back and weekly digest are switched off, so nothing will be sent."
+      state_help_limited: "The sending quota for the current window is used up; sending resumes as soon as the window rolls over."
+      campaigns_title: Campaigns
+      col_campaign: Campaign
+      col_enabled: Switch
+      col_pending: Due
+      campaign_inactive: Win-back
+      campaign_digest: Weekly digest
+      enabled_on: On
+      enabled_off: Off
+      pending_yes: Recipients due
+      pending_no: Nothing due
+      next_send: "Next run: {time}"
+      protection_title: SMTP protection & quota
+      protection_ok: No protection active
+      protection_cooldown: Cooling down
+      rate_remaining: "{count} sends left"
+      rate_unlimited: "Unlimited sends"
+      protection_help: "The SMTP channel is healthy and no global cooldown is active."
+      cooldown_reason_auth: "Reason: SMTP authentication failed or the mailbox is locked."
+      cooldown_reason_rate_limit: "Reason: the SMTP provider is rate limiting or rejecting mail."
+      cooldown_reason_delivery: "Reason: repeated delivery failures (SMTP unreachable)."
+      cooldown_reason_: "Reason: SMTP is temporarily unavailable."
+      cooldown_until: "Expected automatic recovery: {until}."
+      cooldown_trips: "Protection has tripped {trips} time(s) in a row."
+
     reports:
       history_title: Sending history
       history_help: "Every attempt, newest first — successful and failed. Cancel a recipient straight from a row to stop that mailing for them; the past records stay as they are."

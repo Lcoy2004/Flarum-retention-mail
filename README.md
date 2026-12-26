@@ -101,7 +101,13 @@ while unsubscribing from win-back marks the user opted out of reminders.
 
 ### Admin reports
 
-The extension page ends with two live panels:
+The extension page opens with a live **Runtime status** panel: an overall
+badge (normal, cooling down, stopped, or rate limited), each campaign's
+on/off switch and whether recipients are currently due, plus the SMTP
+protection state (reason, automatic recovery time, consecutive trips) and the
+remaining sending quota, with a refresh button.
+
+Below the settings it ends with two more live panels:
 
 - **Sending history** — every attempt from the send log, newest first,
   filterable by campaign and status, paginated. Any row can cancel that
@@ -219,7 +225,9 @@ touching anything.
 
 ### 后台管理面板
 
-设置页底部有两块实时面板：
+设置页顶部有一块实时**运行状态**面板：整体状态徽章（正常 / 冷却中 / 已停止 / 配额受限）、两个活动的开关与当前是否有到期收件人、SMTP 保护状态（触发原因、自动恢复时间、连续触发次数）与剩余发送配额，并带刷新按钮。
+
+设置页底部还有两块实时面板：
 
 - **发送历史**：发送日志里的每一次尝试，最新在前，可按活动与状态筛选、分页；任意一行可直接取消该收件人的这类推送。
 - **预计推送人群**：下一次运行会发给谁——数据取自发送时使用的同一份资格查询（是实际名单，不是估算），按活动各自分页翻看；下方另列已取消接收的收件人，可在此恢复。

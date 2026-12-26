@@ -61,6 +61,43 @@ lcoy-retention-mail:
       section_interactions: 我的互动
       section_stats: 社区统计
 
+    status:
+      title: 运行状态
+      refresh: 刷新
+      loading: 加载中…
+      load_failed: 状态加载失败，请稍后重试。
+      state_normal: 正常
+      state_cooldown: 冷却中
+      state_stopped: 已停止
+      state_limited: 配额受限
+      state_help_normal: "扩展运行正常：已启用的活动会在到期的 5 分钟调度槽位自动入队并发送。"
+      state_help_cooldown: "SMTP 已进入保护冷却：期间不会入队或连接 SMTP，冷却结束后自动恢复，修复账号后也可执行 --reset-cooldown 立即解除。"
+      state_help_stopped: "召回邮件与每周周报均未启用，当前不会发送任何邮件。"
+      state_help_limited: "当前发送配额已用尽，等待统计窗口滑出后会自动恢复发送。"
+      campaigns_title: 活动状态
+      col_campaign: 活动
+      col_enabled: 开关
+      col_pending: 待发送
+      campaign_inactive: 召回邮件
+      campaign_digest: 每周周报
+      enabled_on: 已启用
+      enabled_off: 未启用
+      pending_yes: 有待发送收件人
+      pending_no: 当前无到期收件人
+      next_send: "下次运行：{time}"
+      protection_title: SMTP 保护与配额
+      protection_ok: 未触发保护
+      protection_cooldown: 冷却中
+      rate_remaining: "剩余配额：{count} 封"
+      rate_unlimited: "剩余配额：不限"
+      protection_help: "SMTP 通道正常，未触发全局冷却。"
+      cooldown_reason_auth: "原因：SMTP 认证失败或账号被锁定。"
+      cooldown_reason_rate_limit: "原因：SMTP 服务商限流或拒收。"
+      cooldown_reason_delivery: "原因：连续投递失败（SMTP 不可达）。"
+      cooldown_reason_: "原因：SMTP 暂时不可用。"
+      cooldown_until: "预计自动恢复：{until}。"
+      cooldown_trips: "已连续触发 {trips} 次保护。"
+
     reports:
       history_title: 发送历史
       history_help: "每一次发送尝试，最新的在前——成功与失败都在这里。可直接在某一行取消该用户的这类推送；已发生的记录保持不变。"

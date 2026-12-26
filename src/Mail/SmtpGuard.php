@@ -150,6 +150,23 @@ class SmtpGuard
     }
 
     /**
+     * 当前保护状态快照，供后台状态面板展示。
+     *
+     * @return array{active: bool, reason: string, until: Carbon|null, trips: int}
+     */
+    public function status(): array
+    {
+        $until = $this->cooldownUntil();
+
+        return [
+            'active' => $until !== null,
+            'reason' => $until !== null ? $this->lastReason() : '',
+            'until' => $until,
+            'trips' => (int) $this->settings->get(self::KEY_TRIPS, 0),
+        ];
+    }
+
+    /**
      * 最近一次触发冷却的原因（KIND_AUTH / KIND_RATE_LIMIT / KIND_DELIVERY）。
      */
     public function lastReason(): string
