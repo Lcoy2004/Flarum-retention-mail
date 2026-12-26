@@ -265,10 +265,104 @@ extender.setting(
   75
 );
 
+// -- Dedicated SMTP ---------------------------------------------------------
+// 开启后召回/周报改走这里配置的独立 SMTP 账号，Flarum 核心邮件仍使用
+// 站点自己的发信配置，两套通道互不影响。
+extender.customSetting(() => <h3 className="RetentionMailSettings-heading">{t('group_smtp_label')}</h3>, 74);
+extender.setting(
+  () => ({
+    setting: 'lcoy-retention-mail.smtp.enabled',
+    type: 'bool',
+    label: t('smtp_enabled_label'),
+    help: t('smtp_enabled_help'),
+  }),
+  73
+);
+extender.setting(
+  () => ({
+    setting: 'lcoy-retention-mail.smtp.host',
+    type: 'text',
+    label: t('smtp_host_label'),
+    help: t('smtp_host_help'),
+  }),
+  72
+);
+extender.setting(
+  () => ({
+    setting: 'lcoy-retention-mail.smtp.port',
+    type: 'number',
+    label: t('smtp_port_label'),
+    help: t('smtp_port_help'),
+    min: 1,
+    max: 65535,
+  }),
+  71
+);
+extender.setting(
+  () => ({
+    setting: 'lcoy-retention-mail.smtp.encryption',
+    type: 'select',
+    label: t('smtp_encryption_label'),
+    help: t('smtp_encryption_help'),
+    options: {
+      tls: tText('smtp_encryption_tls'),
+      ssl: tText('smtp_encryption_ssl'),
+      none: tText('smtp_encryption_none'),
+    },
+    default: 'tls',
+  }),
+  70
+);
+extender.setting(
+  () => ({
+    setting: 'lcoy-retention-mail.smtp.username',
+    type: 'text',
+    label: t('smtp_username_label'),
+    help: t('smtp_username_help'),
+  }),
+  69
+);
+extender.setting(
+  () => ({
+    setting: 'lcoy-retention-mail.smtp.password',
+    type: 'password',
+    label: t('smtp_password_label'),
+    help: t('smtp_password_help'),
+  }),
+  68
+);
+extender.setting(
+  () => ({
+    setting: 'lcoy-retention-mail.smtp.from_address',
+    type: 'text',
+    label: t('smtp_from_address_label'),
+    help: t('smtp_from_address_help'),
+  }),
+  67
+);
+extender.setting(
+  () => ({
+    setting: 'lcoy-retention-mail.smtp.from_name',
+    type: 'text',
+    label: t('smtp_from_name_label'),
+    help: t('smtp_from_name_help'),
+  }),
+  66
+);
+extender.setting(
+  () => ({
+    setting: 'lcoy-retention-mail.smtp.verify_peer',
+    type: 'bool',
+    label: t('smtp_verify_peer_label'),
+    help: t('smtp_verify_peer_help'),
+  }),
+  65
+);
+
 // -- Reports ----------------------------------------------------------------
 // 两个只读面板挂在设置项之后。它们各自通过扩展的 api 端点取数，因此不参与
 // 设置表单的保存流程——"保存"按钮只负责上面的设置，这里的数据是实时的。
-extender.customSetting(() => <SendHistory />, 70);
-extender.customSetting(() => <AudiencePreview />, 69);
+extender.customSetting(() => <SendHistory />, 60);
+extender.customSetting(() => <AudiencePreview />, 59);
 
 export default [extender];

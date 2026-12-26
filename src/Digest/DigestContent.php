@@ -154,31 +154,19 @@ class DigestContent
     {
         [$start, $end] = $this->window($sendPoint);
 
-        // 两项统计合并成一条 SQL（两个单行子查询交叉连接）：周报逐人渲染时
-        // 每封信少一次数据库往返，两个数字仍在同一快照里读取。
         $likes = $this->db->table('post_likes')
-            ->selectRaw('COUNT(*) AS aggregate')
             ->whereIn('post_id', function ($query) use ($user): void {
                 $query->select('id')->from('posts')->where('user_id', $user->id);
             })
-            ->whereBetween('created_at', [$start, $end]);
+            ->whereBetween('created_at', [$start, $end])
+            ->count();
 
         $followers = $this->db->table('user_followers')
-            ->selectRaw('COUNT(*) AS aggregate')
             ->where('followed_user_id', $user->id)
-            ->whereBetween('created_at', [$start, $end]);
+            ->whereBetween('created_at', [$start, $end])
+            ->count();
 
-        $combined = $this->db->table('post_likes')
-            ->fromSub($likes, 'likes')
-            ->crossJoinSub($followers, 'followers')
-            ->select('likes.aggregate AS likes', 'followers.aggregate AS followers');
-
-        $row = (array) ($this->db->selectOne($combined->toSql(), $combined->getBindings()) ?? []);
-
-        return [
-            'likes' => (int) ($row['likes'] ?? 0),
-            'followers' => (int) ($row['followers'] ?? 0),
-        ];
+        return ['likes' => (int) $likes, 'followers' => (int) $followers];
     }
 
     /**
@@ -192,8 +180,7 @@ class DigestContent
     {
         [$start, $end] = $this->window($sendPoint);
 
-        // 四个统计数字来自三张表，合并成一条 SQL（三个单行子查询交叉连接），
-        // 一次运行只往返数据库一次。
+        // 回复数与活跃用户数共用同一组过滤条件，合并为一条聚合查询。
         // 隐藏帖不计入：被隐藏的内容既不算活跃，其作者也不算活跃用户。
         // 「回复」不含开帖（number=1）——与列表区块的 comment_count-1 语义
         // 一致；「活跃用户」仍计入开帖作者：发起讨论同样是活跃行为。
@@ -203,38 +190,19 @@ class DigestContent
             ->whereBetween('created_at', [$start, $end])
             ->whereIn('discussion_id', Discussion::query()->whereVisibleTo($this->guest())->select('id'))
             ->selectRaw('SUM(CASE WHEN number > 1 THEN 1 ELSE 0 END) AS reply_count, COUNT(DISTINCT user_id) AS active_user_count')
-            ->toBase();
-
-        $discussions = Discussion::query()
-            ->whereVisibleTo($this->guest())
-            ->whereBetween('created_at', [$start, $end])
-            ->selectRaw('COUNT(*) AS aggregate')
-            ->toBase();
-
-        $members = User::query()
-            ->where('is_email_confirmed', true)
-            ->whereBetween('joined_at', [$start, $end])
-            ->selectRaw('COUNT(*) AS aggregate')
-            ->toBase();
-
-        $combined = $this->db->table('posts')
-            ->fromSub($discussions, 'discussions')
-            ->crossJoinSub($members, 'members')
-            ->crossJoinSub($posts, 'posts')
-            ->select(
-                'discussions.aggregate AS discussions',
-                'posts.reply_count AS replies',
-                'members.aggregate AS members',
-                'posts.active_user_count AS activeUsers'
-            );
-
-        $row = (array) ($this->db->selectOne($combined->toSql(), $combined->getBindings()) ?? []);
+            ->first();
 
         return [
-            'discussions' => (int) ($row['discussions'] ?? 0),
-            'replies' => (int) ($row['replies'] ?? 0),
-            'members' => (int) ($row['members'] ?? 0),
-            'activeUsers' => (int) ($row['activeUsers'] ?? 0),
+            'discussions' => Discussion::query()
+                ->whereVisibleTo($this->guest())
+                ->whereBetween('created_at', [$start, $end])
+                ->count(),
+            'replies' => (int) ($posts->reply_count ?? 0),
+            'members' => User::query()
+                ->where('is_email_confirmed', true)
+                ->whereBetween('joined_at', [$start, $end])
+                ->count(),
+            'activeUsers' => (int) ($posts->active_user_count ?? 0),
         ];
     }
 

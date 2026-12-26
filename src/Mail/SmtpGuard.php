@@ -42,6 +42,8 @@ class SmtpGuard
     public const KIND_PERMANENT = 'permanent';
     public const KIND_TRANSIENT = 'transient';
     public const KIND_DELIVERY = 'delivery';
+    /** 扩展独立 SMTP 配置缺失/非法：修好配置前发信没有意义 */
+    public const KIND_CONFIG = 'config';
 
     private const PREFIX = 'lcoy-retention-mail.guard.';
     private const KEY_COOLDOWN = self::PREFIX.'cooldown_until';
@@ -53,6 +55,7 @@ class SmtpGuard
         self::KIND_AUTH => 120,
         self::KIND_RATE_LIMIT => 60,
         self::KIND_DELIVERY => 30,
+        self::KIND_CONFIG => 60,
     ];
 
     private const MAX_COOLDOWN_MINUTES = 1440;
@@ -112,6 +115,10 @@ class SmtpGuard
      */
     public function classify(Throwable $error): string
     {
+        if ($error instanceof MailConfigurationException) {
+            return self::KIND_CONFIG;
+        }
+
         $message = self::describe($error);
 
         if (preg_match(self::AUTH_PATTERN, $message) === 1) {

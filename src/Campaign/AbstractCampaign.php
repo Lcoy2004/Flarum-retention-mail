@@ -29,12 +29,6 @@ use Lcoy\RetentionMail\Mail\UnsubscribeToken;
  */
 abstract class AbstractCampaign implements Campaign
 {
-    /** 退订路由前缀一次运行内不变，避免逐封重建路由 URL */
-    private ?string $unsubscribeBase = null;
-
-    /** 站点默认语言在本次运行内不变，避免逐封重复读取设置 */
-    private ?string $defaultLocale = null;
-
     public function __construct(
         protected readonly SettingsRepositoryInterface $settings,
         protected readonly UnsubscribeToken $tokens,
@@ -73,8 +67,7 @@ abstract class AbstractCampaign implements Campaign
      */
     protected function localeFor(User $user): string
     {
-        return $user->getPreference('locale')
-            ?: ($this->defaultLocale ??= (string) $this->settings->get('default_locale', 'en'));
+        return $user->getPreference('locale') ?: (string) $this->settings->get('default_locale', 'en');
     }
 
     /**
@@ -82,8 +75,7 @@ abstract class AbstractCampaign implements Campaign
      */
     protected function unsubscribeUrl(User $user): string
     {
-        $this->unsubscribeBase ??= (string) $this->url->to('forum')->route('lcoy-retention-mail.unsubscribe');
-
-        return $this->unsubscribeBase.'?'.$this->tokens->for($user->id, $this->type());
+        return $this->url->to('forum')->route('lcoy-retention-mail.unsubscribe')
+            .'?'.$this->tokens->for($user->id, $this->type());
     }
 }

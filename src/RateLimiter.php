@@ -16,14 +16,19 @@ namespace Lcoy\RetentionMail;
 use Carbon\Carbon;
 use Flarum\Settings\SettingsRepositoryInterface;
 use Lcoy\RetentionMail\Model\SendLog;
+use Throwable;
 
 /**
- * 全局发送配额，从发送日志实时计算。
+ * 全局发送配额与发信节奏，从发送日志实时计算。
  *
  * 两个活动共用同一组窗口：统计任意滚动 60/3600/86400 秒内的 'sent' 行数，
  * 因此限制对任意滑动分钟都成立，同一分钟内两个活动同时触发也不会一起超限。
  * 设为 0 表示禁用该窗口。所有已启用窗口合并为一条聚合查询，避免逐窗口
  * 往返数据库。
+ *
+ * 除了窗口硬上限，messageInterval() 还会把后台配置的每一项限额折算成
+ * 单封邮件的最小间隔：越紧的那项限制决定节奏，避免每次调度触发就把
+ * 当天配额集中发完，从而减少触发服务商风控/日限额的概率。
  */
 class RateLimiter
 {
@@ -47,7 +52,7 @@ class RateLimiter
     private const FALLBACK_LIMITS = [
         'max_per_minute' => 60,
         'max_per_hour' => 0,
-        'max_per_day' => 0,
+        'max_per_day' => 500,
     ];
 
     public function __construct(
@@ -115,6 +120,60 @@ class RateLimiter
     public function batchSize(): int
     {
         return max(1, (int) $this->settings->get(self::PREFIX.'batch_size', 20));
+    }
+
+    /**
+     * 单封邮件之间的最小安全间隔（秒）。
+     *
+     * 取以下所有已启用项中最大的一项：
+     *   - 批次节奏：seconds_between_batches / batch_size
+     *   - 每分钟上限：60 / max_per_minute
+     *   - 每小时上限：3600 / max_per_hour
+     *   - 每天上限：86400 / max_per_day
+     *
+     * 每天上限被折算成全程均匀间隔（例如 500 封/天 → 约 2.88 分钟一封），
+     * 这样无论调度器触发多少次，都不会在短时间内把日配额打满，既不会
+     * 越过服务商限额，也不会因为发送曲线陡增被反垃圾系统盯上。
+     */
+    public function messageInterval(): float
+    {
+        $pause = max(0.0, (float) $this->settings->get(self::PREFIX.'seconds_between_batches', 15));
+        $interval = $pause > 0 ? $pause / $this->batchSize() : 0.0;
+
+        foreach (self::WINDOWS as $key => $seconds) {
+            $limit = $this->limit($key);
+
+            if ($limit > 0) {
+                $interval = max($interval, $seconds / $limit);
+            }
+        }
+
+        return $interval;
+    }
+
+    /**
+     * 最近一封成功邮件的发送时间，用于跨触发/跨队列任务延续发送间隔。
+     *
+     * 排空循环中途退出后，下一个槽位如果恰好紧接着启动（例如队列里还有
+     * 积压任务），靠这个时间判断还差多久才到下一封，而不是立刻连发两封。
+     */
+    public function lastSentAt(): ?Carbon
+    {
+        $value = SendLog::query()
+            ->where('status', SendLog::STATUS_SENT)
+            ->orderByDesc('sent_at')
+            ->toBase()
+            ->value('sent_at');
+
+        if (! is_string($value) || $value === '') {
+            return null;
+        }
+
+        try {
+            return Carbon::parse($value);
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     private function limit(string $key): int

@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Lcoy\RetentionMail;
 
-use Flarum\Settings\SettingsRepositoryInterface;
 use Flarum\User\User;
 use Illuminate\Cache\NoLock;
 use Illuminate\Contracts\Cache\Lock;
@@ -49,9 +48,16 @@ use Throwable;
  * they are deterministic, and retrying three times per recipient only slows
  * the batch down. Transport failures are classified by SmtpGuard: permanent
  * recipient errors are logged once and never retried; transient errors back
- * off (1s, 2s) up to three attempts; account-level failures (auth/locked or
- * provider rate limits) trip a persisted global cooldown and abort the pass.
- * Sends are paced evenly across the batch (with jitter) rather than burst.
+ * off (1s, 2s) up to three attempts; account-level failures (auth/locked,
+ * provider rate limits or invalid custom SMTP config) trip a persisted global
+ * cooldown and abort the pass.
+ *
+ * Sending pace is derived from every configured limit (batch pause and
+ * per-minute/hour/day caps, see RateLimiter::messageInterval()) and enforced
+ * between individual mails, including across triggered runs via the last
+ * successful send timestamp. Jitter is added upwards only, so no interval is
+ * ever shorter than the safe value. A pass also enforces a wall-clock budget
+ * well inside the job timeout, so long daily pacing never gets killed midway.
  */
 class BatchExecutor
 {
@@ -62,6 +68,8 @@ class BatchExecutor
     private const SEND_ATTEMPTS = 3;
     /** 连续失败达到该数量即中止本次运行，避免 SMTP 宕机时把整份名单扫成失败日志 */
     private const MAX_CONSECUTIVE_FAILURES = 5;
+    /** 单次运行时间预算（秒）：小于任务 timeout(900) 与锁 TTL(600)，到点有序收尾 */
+    private const RUN_BUDGET_SECONDS = 540;
 
     /** 传输成功且两条入库记录都已提交 */
     private const RESULT_DELIVERED = 'delivered';
@@ -76,7 +84,6 @@ class BatchExecutor
         private readonly RateLimiter $rateLimiter,
         private readonly CampaignMailer $mailer,
         private readonly CacheRepository $cache,
-        private readonly SettingsRepositoryInterface $settings,
         private readonly LoggerInterface $logger,
         private readonly ConnectionInterface $db,
         private readonly SmtpGuard $guard,
@@ -127,24 +134,26 @@ class BatchExecutor
         // 成功者由去重时间戳自然离开资格查询，无需在此重复罗列，因此
         // 名单只随问题用户增长，健康批次不会携带越来越长的 IN 列表。
         $skipUserIds = [];
-        // 发送节奏：设置项原本是"每批之间的暂停预算"，现在把这份预算
-        // 平摊到批内每一封之间并加随机抖动（见 pace()），把"瞬间连发 20 封
-        // 再停 15 秒"的突发模式改成匀速滴灌，避免触发服务商频率风控。
-        // 数字输入框允许小数，按浮点处理；0 表示不额外限速（仍受配额约束）。
-        $pause = max(0, (float) $this->settings->get('lcoy-retention-mail.rate.seconds_between_batches', 15));
+        // 发送节奏由后台的批次暂停与分钟/小时/每日上限共同折算（见
+        // RateLimiter::messageInterval()），逐封执行；并参考上一封成功发送
+        // 的时间，让跨触发/积压任务之间也保持同样的最小间隔。
         $batchSize = $this->rateLimiter->batchSize();
-        $messageInterval = $pause > 0 ? $pause / max(1, $batchSize) : 0.0;
+        $messageInterval = $this->rateLimiter->messageInterval();
+        $lastSent = $this->rateLimiter->lastSentAt();
+        $lastAttemptAt = $lastSent === null ? null : (float) $lastSent->getTimestamp();
+        $runStartedAt = microtime(true);
         // 配额进入循环只读一次，锁内按实际送达数本地递减（见下方）。
         $remaining = $this->rateLimiter->remaining();
         $consecutiveFailures = 0;
         $aborted = false;
         $abortedByTransport = false;
         $guardTripped = false;
+        $stoppedByBudget = false;
         $lastLockRefresh = time();
 
         while ($remaining > 0) {
             $allowed = min($batchSize, $remaining);
-            $recipients = $campaign->recipients($allowed, $skipUserIds === [] ? [] : array_keys($skipUserIds));
+            $recipients = $campaign->recipients($allowed, array_keys($skipUserIds));
 
             if ($recipients->isEmpty()) {
                 break;
@@ -159,6 +168,14 @@ class BatchExecutor
                 if (time() - $lastLockRefresh >= self::LOCK_REFRESH_SECONDS) {
                     $this->refreshLock($lock);
                     $lastLockRefresh = time();
+                }
+
+                // 时间预算用完就收尾：剩余收件人留给下一个调度槽位，
+                // 不把队列任务拖到被 timeout 强杀。
+                if (microtime(true) - $runStartedAt >= self::RUN_BUDGET_SECONDS) {
+                    $stoppedByBudget = true;
+
+                    break;
                 }
 
                 if (! $campaign->shouldStillReceive($user)) {
@@ -177,9 +194,31 @@ class BatchExecutor
                     $composeFailed = true;
                 }
 
-                $result = $payload === null
-                    ? self::RESULT_FAILED
-                    : $this->sendWithRetry($campaign, $user, $payload);
+                if ($payload === null) {
+                    $result = self::RESULT_FAILED;
+                } else {
+                    $wait = $this->pacingWait($messageInterval, $lastAttemptAt);
+
+                    if ($wait > 0) {
+                        // 等待会超出剩余预算：本次先不发这一封，也不记为失败，
+                        // 下一个槽位重新计算等待时间。
+                        if (microtime(true) - $runStartedAt + $wait >= self::RUN_BUDGET_SECONDS) {
+                            $stoppedByBudget = true;
+
+                            break;
+                        }
+
+                        // 长等待可能跨过锁续期间隔，等待前后各续期一次。
+                        $this->refreshLock($lock);
+                        $lastLockRefresh = time();
+                        usleep((int) round($wait * 1_000_000));
+                        $this->refreshLock($lock);
+                        $lastLockRefresh = time();
+                    }
+
+                    $result = $this->sendWithRetry($campaign, $user, $payload);
+                    $lastAttemptAt = microtime(true);
+                }
 
                 if ($result === self::RESULT_BLOCKED) {
                     $failed++;
@@ -201,11 +240,6 @@ class BatchExecutor
                         break;
                     }
 
-                    // 渲染失败不消耗 SMTP 连接，无需按投递节奏等待。
-                    if (! $composeFailed) {
-                        $this->pace($messageInterval);
-                    }
-
                     continue;
                 }
 
@@ -220,12 +254,15 @@ class BatchExecutor
                 if ($result === self::RESULT_UNRECORDED) {
                     $skipUserIds[$user->id] = true;
                 }
-
-                $this->pace($messageInterval);
             }
 
-            // 命中账号级故障（被锁/认证失败/服务商限流）：冷却已在发送时记录，
-            // 本轮立即收手，不再碰 SMTP，等下个槽位或冷却结束后自动继续。
+            // 时间预算到点：有序退出，剩余名额由下一个调度槽位继续。
+            if ($stoppedByBudget) {
+                break;
+            }
+
+            // 命中账号级故障（被锁/认证失败/服务商限流/配置错误）：冷却已在
+            // 发送时记录，本轮立即收手，不再碰 SMTP，等下个槽位或冷却结束后继续。
             if ($guardTripped) {
                 break;
             }
@@ -278,9 +315,10 @@ class BatchExecutor
             } catch (Throwable $e) {
                 $kind = $this->guard->classify($e);
 
-                // 账号被锁 / 认证失败 / 服务商限流：继续重试或换下一个收件人
-                // 只会加深风控。记录一次失败、触发全局冷却并中止本轮。
-                if ($kind === SmtpGuard::KIND_AUTH || $kind === SmtpGuard::KIND_RATE_LIMIT) {
+                // 账号被锁 / 认证失败 / 服务商限流 / 独立 SMTP 配置无效：
+                // 继续重试或换下一个收件人只会加深风控或空耗队列。记录一次
+                // 失败、触发全局冷却并中止本轮。
+                if (in_array($kind, [SmtpGuard::KIND_AUTH, SmtpGuard::KIND_RATE_LIMIT, SmtpGuard::KIND_CONFIG], true)) {
                     $this->fail($campaign, $user, $e);
                     $until = $this->guard->trip($kind);
                     $this->logError('[lcoy/retention-mail] SMTP '.$kind.' failure; sending paused until '.$until->toDateTimeString().'.', [
@@ -312,17 +350,25 @@ class BatchExecutor
     }
 
     /**
-     * 单封之间的节奏控制：把批间暂停预算平摊到每封并加 ±30% 随机抖动。
-     * 固定节拍的连续发信本身就是服务商风控特征，抖动让流量看起来更自然。
+     * 计算距离下一封可发送还需等待多少秒。
+     *
+     * 抖动只向上加 0~30%：若像旧实现那样 ±30%，部分间隔会短于配置折算出的
+     * 安全间隔，在滑动窗口边界仍可能超限；只加不减则任意两封的间隔都不低于
+     * 安全值，同时保留随机性，避免机械节拍成为风控特征。
      */
-    private function pace(float $seconds): void
+    private function pacingWait(float $interval, ?float $lastAttemptAt): float
     {
-        if ($seconds <= 0) {
-            return;
+        if ($interval <= 0) {
+            return 0.0;
         }
 
-        $jittered = $seconds * (0.7 + random_int(0, 600) / 1000);
-        usleep((int) round($jittered * 1_000_000));
+        $gap = $interval * (1.0 + random_int(0, 300) / 1000);
+
+        if ($lastAttemptAt === null) {
+            return 0.0;
+        }
+
+        return max(0.0, $gap - (microtime(true) - $lastAttemptAt));
     }
 
     /**

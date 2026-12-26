@@ -48,9 +48,6 @@ class DigestCampaign extends AbstractCampaign
 
     private ?int $maxDiscussions = null;
 
-    /** 本次运行内不变，避免逐封复查时重复解析默认订阅设置 */
-    private ?bool $defaultOptIn = null;
-
     /** 本次运行固定的周切点：资格查询与正文内容必须用同一个（见 sendPoint()） */
     private ?Carbon $sendPoint = null;
 
@@ -327,6 +324,6 @@ class DigestCampaign extends AbstractCampaign
 
     private function defaultOptIn(): bool
     {
-        return $this->defaultOptIn ??= (bool) $this->settings->get(self::PREFIX.'default_opt_in');
+        return (bool) $this->settings->get(self::PREFIX.'default_opt_in');
     }
 }

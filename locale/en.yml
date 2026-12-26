@@ -41,13 +41,36 @@ lcoy-retention-mail:
       rate_batch_size_label: Batch size
       rate_batch_size_help: "Maximum emails per batch (also how many slices the pacing budget below is split into). (default: 20)"
       rate_seconds_between_batches_label: Pacing budget per batch (seconds)
-      rate_seconds_between_batches_help: "Total pause budget for one batch, spread evenly between individual messages with ±30% random jitter instead of sending the whole batch back-to-back. Example: batch 20 with 15 s ≈ one mail every 0.75 s, which keeps SMTP providers from flagging the account. 0 = no extra pacing (quotas still apply). (default: 15)"
+      rate_seconds_between_batches_help: "Per-batch pacing budget spread between individual messages with 0–30% upward-only jitter, never a burst. Example: batch 20 with 15 s means at least one mail every 0.75 s. The effective interval is the largest of this value and the per-minute/hour/day limits below, so any tighter cap automatically slows sending down. 0 = no extra pacing (quotas still apply). (default: 15)"
       rate_max_per_minute_label: Max per minute
-      rate_max_per_minute_help: "Hard cap on emails in any rolling 60-second window, across both campaigns combined. 0 = unlimited. (default: 60)"
+      rate_max_per_minute_help: "Hard cap on emails in any rolling 60-second window, across both campaigns combined, also used to derive the minimum per-mail interval (60 / value). 0 = unlimited. (default: 60)"
       rate_max_per_hour_label: Max per hour
-      rate_max_per_hour_help: "Hard cap on emails in any rolling hour, across both campaigns combined. 0 = unlimited."
+      rate_max_per_hour_help: "Hard cap on emails in any rolling hour, across both campaigns combined, also used to derive the minimum per-mail interval (3600 / value). 0 = unlimited."
       rate_max_per_day_label: Max per day
-      rate_max_per_day_help: "Hard cap on emails in any rolling day, across both campaigns combined. 0 = unlimited."
+      rate_max_per_day_help: "Hard cap on emails in any rolling 24-hour window, across both campaigns combined. It is spread into a per-mail interval (86400 / value) so the daily quota trickles evenly across the day instead of being spent in a short burst on each trigger, avoiding provider daily limits. Set this to what your provider allows. 0 = unlimited (not recommended). (default: 500)"
+      # -- Dedicated SMTP ------------------------------------------------------
+      group_smtp_label: Dedicated SMTP (optional)
+      smtp_enabled_label: Send retention mail through a dedicated SMTP account
+      smtp_enabled_help: "When on, win-back and digest mail use the SMTP account below instead of sharing Flarum's mailbox; core mail such as verification and password resets is unaffected. Host and from address are then required: an incomplete setup fails fast and trips the cooldown instead of silently falling back to Flarum's default mailer."
+      smtp_host_label: SMTP host
+      smtp_host_help: "For example smtp.example.com. Only used when the dedicated SMTP switch is on."
+      smtp_port_label: SMTP port
+      smtp_port_help: "Common values: 587 for tls/STARTTLS, 465 for ssl. Leave empty to use the default for the encryption mode."
+      smtp_encryption_label: Encryption
+      smtp_encryption_help: "ssl means implicit TLS (usually 465), tls means STARTTLS (usually 587), none is plaintext (not recommended, local/relay only)."
+      smtp_encryption_tls: STARTTLS (tls)
+      smtp_encryption_ssl: SSL/TLS (ssl)
+      smtp_encryption_none: None (none)
+      smtp_username_label: SMTP username
+      smtp_username_help: "Usually the full email address; leave empty for relays that need no authentication."
+      smtp_password_label: SMTP password / app password
+      smtp_password_help: "Stored like Flarum's own mail password. An app-specific password is strongly recommended over the mailbox login password."
+      smtp_from_address_label: From address
+      smtp_from_address_help: "Must be an address your SMTP provider allows to send as. Empty falls back to the site's From address."
+      smtp_from_name_label: From name
+      smtp_from_name_help: "Empty falls back to the forum title."
+      smtp_verify_peer_label: Verify SMTP server certificate
+      smtp_verify_peer_help: "On by default. Disable only for internal servers with self-signed certificates; disabling removes protection against man-in-the-middle attacks."
       # -- Select option labels ------------------------------------------------
       day_0: Sunday
       day_1: Monday
@@ -93,6 +116,7 @@ lcoy-retention-mail:
       protection_help: "The SMTP channel is healthy and no global cooldown is active."
       cooldown_reason_auth: "Reason: SMTP authentication failed or the mailbox is locked."
       cooldown_reason_rate_limit: "Reason: the SMTP provider is rate limiting or rejecting mail."
+      cooldown_reason_config: "Reason: the dedicated SMTP configuration is incomplete or invalid."
       cooldown_reason_delivery: "Reason: repeated delivery failures (SMTP unreachable)."
       cooldown_reason_: "Reason: SMTP is temporarily unavailable."
       cooldown_until: "Expected automatic recovery: {until}."

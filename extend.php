@@ -104,10 +104,21 @@ return [
         // -- 共用发送限流 ----------------------------------------------------
         ->default('lcoy-retention-mail.rate.batch_size', 20)
         ->default('lcoy-retention-mail.rate.seconds_between_batches', 15)
-        // 0 表示该窗口不限。
+        // 0 表示该窗口不限；日上限默认 500（多数服务商的保守值），
+        // 同时会折算成单封间隔把配额均匀铺开。
         ->default('lcoy-retention-mail.rate.max_per_minute', 60)
         ->default('lcoy-retention-mail.rate.max_per_hour', 0)
-        ->default('lcoy-retention-mail.rate.max_per_day', 0),
+        ->default('lcoy-retention-mail.rate.max_per_day', 500)
+        // -- 扩展独立 SMTP（不使用 Flarum 核心发信账号） ----------------------
+        ->default('lcoy-retention-mail.smtp.enabled', false)
+        ->default('lcoy-retention-mail.smtp.host', '')
+        ->default('lcoy-retention-mail.smtp.port', 587)
+        ->default('lcoy-retention-mail.smtp.encryption', 'tls')
+        ->default('lcoy-retention-mail.smtp.username', '')
+        ->default('lcoy-retention-mail.smtp.password', '')
+        ->default('lcoy-retention-mail.smtp.from_address', '')
+        ->default('lcoy-retention-mail.smtp.from_name', '')
+        ->default('lcoy-retention-mail.smtp.verify_peer', true),
 
     // 所有派发时机均通过 Flarum 内置调度器（Extend\Console::schedule，即
     // `php flarum schedule:run`）声明：每个活动一个定向槽位，各自带

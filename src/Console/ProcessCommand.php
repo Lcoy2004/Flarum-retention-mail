@@ -139,6 +139,7 @@ class ProcessCommand extends AbstractCommand
         return match ($reason) {
             SmtpGuard::KIND_AUTH => 'SMTP 认证失败或账号被锁定',
             SmtpGuard::KIND_RATE_LIMIT => 'SMTP 服务商限流或拒收',
+            SmtpGuard::KIND_CONFIG => '自定义 SMTP 配置不完整或无效',
             default => '连续投递失败（SMTP 不可达）',
         };
     }

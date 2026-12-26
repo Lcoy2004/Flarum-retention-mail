@@ -14,24 +14,23 @@ declare(strict_types=1);
 namespace Lcoy\RetentionMail\Mail;
 
 use Flarum\User\User;
-use Illuminate\Contracts\Mail\Mailer;
 use Illuminate\Mail\Message;
 use Illuminate\Support\HtmlString;
 
 /**
- * Delivers a rendered campaign email through Flarum's mailer.
+ * Delivers a rendered campaign email through the extension's mailer.
  *
- * The transport, from-address and mail format all come from Flarum's mail
- * settings — no SMTP connections are opened here. Both the HTML and the
- * plain-text bodies are handed over as HtmlString values: the mailer's
- * `mail_format` setting then drops either part exactly like core's
- * notification mails (a plain string would be mistaken for a view name,
- * and a closure for one would have its return value treated the same way).
+ * Which transport is used depends on the dedicated SMTP switch (see
+ * MailerFactory): either Flarum's own mailer or an independent SMTP account
+ * configured just for retention mail. Both the HTML and the plain-text bodies
+ * are handed over as HtmlString values: the mailer's `mail_format` setting
+ * then drops either part exactly like core's notification mails (a plain
+ * string would be mistaken for a view name).
  */
 class CampaignMailer
 {
     public function __construct(
-        private readonly Mailer $mailer,
+        private readonly MailerFactory $mailers,
     ) {
     }
 
@@ -41,7 +40,7 @@ class CampaignMailer
      */
     public function send(User $user, MailPayload $payload): void
     {
-        $this->mailer->send(
+        $this->mailers->mailer()->send(
             [
                 'html' => new HtmlString($payload->html),
                 'text' => new HtmlString($payload->text),

@@ -41,13 +41,36 @@ lcoy-retention-mail:
       rate_batch_size_label: 每批数量
       rate_batch_size_help: "每批最多发送的邮件数（也决定下方节奏预算按多少封分摊）。默认 20。"
       rate_seconds_between_batches_label: 批间暂停（秒）
-      rate_seconds_between_batches_help: "一批邮件的发送节奏预算：均匀分摊到每封之间并附加 ±30% 随机抖动，不再整批连发。例：每批 20、本项 15 → 约每 0.75 秒一封，保护 SMTP 账号不被服务商风控锁定。设 0 不额外限速（仍受下方配额约束）。默认 15。"
+      rate_seconds_between_batches_help: "批次节奏预算：均匀分摊到每封之间并附加 0~+30% 随机抖动（只拉长不缩短），不再整批连发。例：每批 20、本项 15 → 至少每 0.75 秒一封。最终间隔取「本项折算值」与下方分钟/小时/每日限额折算值中的最大值，任何一项限制更紧都会自动放慢。设 0 不额外限速（仍受下方配额约束）。默认 15。"
       rate_max_per_minute_label: 每分钟上限
-      rate_max_per_minute_help: "任意连续 60 秒内的最大发信量，两个任务合并计算。0 表示不限。默认 60。"
+      rate_max_per_minute_help: "任意连续 60 秒内的最大发信量，两个任务合并计算；同时折算为单封最小间隔（60 ÷ 本项秒）。0 表示不限。默认 60。"
       rate_max_per_hour_label: 每小时上限
-      rate_max_per_hour_help: "任意连续一小时内的最大发信量，两个任务合并计算。0 表示不限。"
+      rate_max_per_hour_help: "任意连续一小时内的最大发信量，两个任务合并计算；同时折算为单封最小间隔（3600 ÷ 本项秒）。0 表示不限。"
       rate_max_per_day_label: 每天上限
-      rate_max_per_day_help: "任意连续一天内的最大发信量，两个任务合并计算。0 表示不限。"
+      rate_max_per_day_help: "任意连续 24 小时内的最大发信量，两个任务合并计算。会折算为单封最小间隔（86400 ÷ 本项秒），把日配额均匀铺开到全天，而不是一次调度触发就集中发完，从源头避免撞到服务商日限额。请按邮箱服务商允许的每日发信量填写。0 表示不限（不推荐）。默认 500。"
+      # -- 扩展独立 SMTP -------------------------------------------------------
+      group_smtp_label: 独立 SMTP（可选）
+      smtp_enabled_label: 使用独立 SMTP 发送留存邮件
+      smtp_enabled_help: "开启后召回与周报改走下方独立 SMTP 账号，不再共用 Flarum 核心邮箱；注册验证、密码重置等核心邮件不受影响。开启后必须填写服务器地址与发件人邮箱，配置不完整会立即报错并进入冷却，不会静默回退到 Flarum 默认邮箱。"
+      smtp_host_label: SMTP 服务器地址
+      smtp_host_help: "例如 smtp.example.com。仅在开启独立 SMTP 后生效。"
+      smtp_port_label: SMTP 端口
+      smtp_port_help: "常用：tls/STARTTLS 587，ssl 465；留空按加密方式自动取默认端口。"
+      smtp_encryption_label: 加密方式
+      smtp_encryption_help: "ssl 为隐式 TLS（通常 465）；tls 为 STARTTLS（通常 587）；none 为明文（不推荐，仅限本机/内网中继）。"
+      smtp_encryption_tls: STARTTLS（tls）
+      smtp_encryption_ssl: SSL/TLS（ssl）
+      smtp_encryption_none: 不加密（none）
+      smtp_username_label: SMTP 用户名
+      smtp_username_help: "通常为完整邮箱地址；不需要认证的中继可留空。"
+      smtp_password_label: SMTP 密码 / 授权码
+      smtp_password_help: "保存后以密码框显示；建议使用服务商生成的专用授权码，而不是邮箱登录密码。"
+      smtp_from_address_label: 发件人邮箱
+      smtp_from_address_help: "必须与 SMTP 服务商允许的发件地址一致；留空则回退站点「发件人邮箱」。"
+      smtp_from_name_label: 发件人名称
+      smtp_from_name_help: "留空则使用站点标题。"
+      smtp_verify_peer_label: 校验 SMTP 服务器证书
+      smtp_verify_peer_help: "默认开启。只有自签名证书的内网服务器才需要关闭，关闭会失去对中间人攻击的防护。"
       # -- 下拉选项文案 --------------------------------------------------------
       day_0: 周日
       day_1: 周一
@@ -93,6 +116,7 @@ lcoy-retention-mail:
       protection_help: "SMTP 通道正常，未触发全局冷却。"
       cooldown_reason_auth: "原因：SMTP 认证失败或账号被锁定。"
       cooldown_reason_rate_limit: "原因：SMTP 服务商限流或拒收。"
+      cooldown_reason_config: "原因：自定义 SMTP 配置不完整或无效。"
       cooldown_reason_delivery: "原因：连续投递失败（SMTP 不可达）。"
       cooldown_reason_: "原因：SMTP 暂时不可用。"
       cooldown_until: "预计自动恢复：{until}。"
