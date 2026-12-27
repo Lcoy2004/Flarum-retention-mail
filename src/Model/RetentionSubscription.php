@@ -65,6 +65,23 @@ class RetentionSubscription extends AbstractModel
     }
 
     /**
+     * 该用户是否已退订某类邮件：只取对应列，供高频访问的退订确认页
+     * 做状态判断，避免整行水合。
+     */
+    public static function hasUnsubscribed(int $userId, CampaignType $campaign): bool
+    {
+        if ($campaign === CampaignType::Digest) {
+            $value = static::query()->where('user_id', $userId)->value('digest_enabled');
+
+            return $value !== null && ! (bool) $value;
+        }
+
+        $value = static::query()->where('user_id', $userId)->value('inactive_reminder_opted_out');
+
+        return (bool) $value;
+    }
+
+    /**
      * 只取周报开关列：无行或 NULL（未选择）都返回 NULL。用户序列化路径
      * （每个页面加载一次）用它避免整行水合。
      */

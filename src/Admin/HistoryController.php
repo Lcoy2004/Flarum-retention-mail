@@ -52,16 +52,17 @@ class HistoryController implements RequestHandlerInterface
                 : null;
         }
 
-        // 计数不需要 users 联表（没有针对联表列的过滤条件），去掉后大表
-        // 上省一次逐行 join；联表只为取展示用的昵称，见 rowsQuery()。
-        $total = $this->filtered(SendLog::query(), $campaign, $status)->count();
+        // 基础筛选查询复用一次构建：计数用 clone（不需要 users 联表，
+        // 大表上省一次逐行 join），列表再补上展示用的昵称联表。
+        $baseQuery = $this->filtered(SendLog::query(), $campaign, $status);
+        $total = (clone $baseQuery)->count();
         $pageCount = max(1, (int) ceil($total / self::PER_PAGE));
 
         // 页码越界（手工改 URL，或翻页期间记录被清理）时回落到最后一页，
         // 否则管理员会看到一张空表，且前端分页按钮全部不可用。
         $page = min($page, $pageCount);
 
-        $rows = $this->filtered(SendLog::query(), $campaign, $status)
+        $rows = $baseQuery
             ->leftJoin('users', 'users.id', '=', SendLog::TABLE.'.user_id')
             ->select([
                 SendLog::TABLE.'.id',

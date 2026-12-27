@@ -111,33 +111,46 @@ class SmtpGuard
     }
 
     /**
-     * 把传输层异常归类为四种处理方式之一。
+     * 把传输层异常归类为处理方式之一。
      */
     public function classify(Throwable $error): string
     {
+        return $this->classifyDetailed($error)['kind'];
+    }
+
+    /**
+     * 归类异常并返回完整异常链摘要：一次遍历同时满足分类与错误展示，
+     * 避免调用方分类后又重复拼接整个异常链。
+     *
+     * @return array{kind: string, detail: string}
+     */
+    public function classifyDetailed(Throwable $error): array
+    {
+        $detail = self::describe($error);
+
         if ($error instanceof MailConfigurationException) {
-            return self::KIND_CONFIG;
+            return ['kind' => self::KIND_CONFIG, 'detail' => $detail];
         }
 
-        $message = self::describe($error);
-
-        if (preg_match(self::AUTH_PATTERN, $message) === 1) {
-            return self::KIND_AUTH;
+        if (preg_match(self::AUTH_PATTERN, $detail) === 1) {
+            return ['kind' => self::KIND_AUTH, 'detail' => $detail];
         }
 
-        if (preg_match(self::RATE_LIMIT_PATTERN, $message) === 1) {
-            return self::KIND_RATE_LIMIT;
+        if (preg_match(self::RATE_LIMIT_PATTERN, $detail) === 1) {
+            return ['kind' => self::KIND_RATE_LIMIT, 'detail' => $detail];
         }
 
-        if (preg_match(self::PERMANENT_PATTERN, $message) === 1) {
-            return self::KIND_PERMANENT;
+        if (preg_match(self::PERMANENT_PATTERN, $detail) === 1) {
+            return ['kind' => self::KIND_PERMANENT, 'detail' => $detail];
         }
 
-        return self::KIND_TRANSIENT;
+        return ['kind' => self::KIND_TRANSIENT, 'detail' => $detail];
     }
 
     /**
      * 当前是否处于全局冷却期；返回截止时间，未冷却返回 null。
+     *
+     * @phpstan-impure 读取共享设置表，调用间隔内可能被其他进程修改
      */
     public function cooldownUntil(): ?Carbon
     {

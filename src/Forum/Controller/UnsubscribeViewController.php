@@ -59,9 +59,7 @@ class UnsubscribeViewController extends AbstractHtmlController
                 ->with('settingsLink', $this->settingsLink());
         }
 
-        $subscription = RetentionSubscription::for($userId);
-
-        if ($subscription !== null && $this->alreadyHandled($subscription, $campaignType)) {
+        if (RetentionSubscription::hasUnsubscribed($userId, $campaignType)) {
             return $this->view->make('lcoy-retention-mail::done')
                 ->with('campaign', $this->campaignLabel($campaignType))
                 ->with('settingsLink', $this->settingsLink());
@@ -77,13 +75,6 @@ class UnsubscribeViewController extends AbstractHtmlController
                 's' => $signature,
             ])
             ->with('csrfToken', $request->getAttribute('session')->token());
-    }
-
-    private function alreadyHandled(RetentionSubscription $subscription, CampaignType $campaign): bool
-    {
-        return $campaign === CampaignType::Digest
-            ? $subscription->digest_enabled === false
-            : $subscription->inactive_reminder_opted_out;
     }
 
     private function campaignLabel(CampaignType $campaign): string

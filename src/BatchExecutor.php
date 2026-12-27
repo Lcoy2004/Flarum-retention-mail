@@ -76,6 +76,8 @@ class BatchExecutor
     private const RESULT_UNRECORDED = 'unrecorded';
     /** 传输重试耗尽，已写入 failed 日志 */
     private const RESULT_FAILED = 'failed';
+    /** 收件人层面的永久失败（地址不存在/被拒）：本次跳过，不计入 SMTP 连续故障 */
+    private const RESULT_PERMANENT = 'permanent';
     /** 命中账号级故障（认证失败/被锁/服务商限流）：已进入全局冷却，立即中止本轮 */
     private const RESULT_BLOCKED = 'blocked';
 
@@ -114,6 +116,12 @@ class BatchExecutor
         }
 
         try {
+            // 等待执行锁期间其他进程可能刚触发冷却（例如后台测试邮件撞到账号被锁），
+            // 拿到锁后再复查一次，避免带着刚生效的冷却继续发信。
+            if ($this->guard->cooldownUntil() !== null) {
+                return ['sent' => 0, 'failed' => 0];
+            }
+
             return $this->drain($campaign, $lock);
         } finally {
             $lock->release();
@@ -236,6 +244,15 @@ class BatchExecutor
                     $lastAttemptAt = microtime(true);
                 }
 
+                // 收件人永久失败不代表 SMTP 通道异常：跳过此人即可，不累计
+                // 连续失败次数，更不触发针对整个账号的投递冷却。
+                if ($result === self::RESULT_PERMANENT) {
+                    $failed++;
+                    $skipUserIds[$user->id] = true;
+
+                    continue;
+                }
+
                 if ($result === self::RESULT_BLOCKED || $result === self::RESULT_FAILED) {
                     $failed++;
                     $skipUserIds[$user->id] = true;
@@ -350,7 +367,7 @@ class BatchExecutor
                 if ($kind === SmtpGuard::KIND_PERMANENT) {
                     $this->fail($campaign, $user, $e);
 
-                    return self::RESULT_FAILED;
+                    return self::RESULT_PERMANENT;
                 }
 
                 if ($attempt === self::SEND_ATTEMPTS) {

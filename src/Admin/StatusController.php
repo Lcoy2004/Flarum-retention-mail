@@ -15,8 +15,6 @@ namespace Lcoy\RetentionMail\Admin;
 
 use Flarum\Http\RequestUtil;
 use Lcoy\RetentionMail\Backlog;
-use Lcoy\RetentionMail\Campaign\DigestCampaign;
-use Lcoy\RetentionMail\Campaign\InactiveCampaign;
 use Lcoy\RetentionMail\CampaignType;
 use Lcoy\RetentionMail\Digest\DigestAnchor;
 use Lcoy\RetentionMail\Mail\SmtpGuard;
@@ -36,8 +34,6 @@ use Psr\Http\Server\RequestHandlerInterface;
 class StatusController implements RequestHandlerInterface
 {
     public function __construct(
-        private readonly InactiveCampaign $inactive,
-        private readonly DigestCampaign $digest,
         private readonly RateLimiter $rateLimiter,
         private readonly SendPacer $pacer,
         private readonly Backlog $backlog,
@@ -52,19 +48,17 @@ class StatusController implements RequestHandlerInterface
 
         $campaigns = [];
         $enabledCount = 0;
-        $pendingCounts = $this->backlog->counts();
+        $totalPending = 0;
+        $states = $this->backlog->states();
 
         foreach (CampaignType::cases() as $type) {
-            $campaign = match ($type) {
-                CampaignType::Inactive => $this->inactive,
-                CampaignType::Digest => $this->digest,
-            };
-            $enabled = $campaign->isEnabled();
-            $enabledCount += $enabled ? 1 : 0;
-            $pendingCount = $pendingCounts[$type->value];
+            $state = $states[$type->value];
+            $pendingCount = $state['pending'];
+            $enabledCount += $state['enabled'] ? 1 : 0;
+            $totalPending += $pendingCount;
 
             $row = [
-                'enabled' => $enabled,
+                'enabled' => $state['enabled'],
                 'pending' => $pendingCount > 0,
                 'pendingCount' => $pendingCount,
             ];
@@ -77,7 +71,6 @@ class StatusController implements RequestHandlerInterface
             $campaigns[$type->value] = $row;
         }
 
-        $totalPending = (int) array_sum($pendingCounts);
         $guard = $this->guard->status();
         $remaining = $this->rateLimiter->remaining();
         $remaining = $remaining === PHP_INT_MAX ? null : $remaining;

@@ -30,15 +30,40 @@ final class Backlog
     }
 
     /**
+     * 各活动的启用状态与待发人数；停用的活动不参与统计，待发数记为 0。
+     * 后台状态面板与节奏规划共用同一次解析，避免重复读取启停设置。
+     *
+     * @return array{inactive: array{enabled: bool, pending: int}, digest: array{enabled: bool, pending: int}}
+     */
+    public function states(): array
+    {
+        $inactiveEnabled = $this->inactive->isEnabled();
+        $digestEnabled = $this->digest->isEnabled();
+
+        return [
+            'inactive' => [
+                'enabled' => $inactiveEnabled,
+                'pending' => $inactiveEnabled ? $this->inactive->pendingCount() : 0,
+            ],
+            'digest' => [
+                'enabled' => $digestEnabled,
+                'pending' => $digestEnabled ? $this->digest->pendingCount() : 0,
+            ],
+        ];
+    }
+
+    /**
      * 各已启用活动的待发人数；未启用的活动不参与统计，记为 0。
      *
      * @return array{inactive: int, digest: int}
      */
     public function counts(): array
     {
+        $states = $this->states();
+
         return [
-            'inactive' => $this->inactive->isEnabled() ? $this->inactive->pendingCount() : 0,
-            'digest' => $this->digest->isEnabled() ? $this->digest->pendingCount() : 0,
+            'inactive' => $states['inactive']['pending'],
+            'digest' => $states['digest']['pending'],
         ];
     }
 

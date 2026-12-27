@@ -171,12 +171,18 @@ class InactiveCampaign extends AbstractCampaign
     private function loadTemplatesFor(string $locale): array
     {
         $previous = $this->translator->getLocale();
-        $this->translator->setLocale($locale);
+        $switched = $previous !== $locale;
+
+        if ($switched) {
+            $this->translator->setLocale($locale);
+        }
 
         try {
             return $this->templatesByLocale[$locale] = $this->loadTemplates();
         } finally {
-            $this->translator->setLocale($previous);
+            if ($switched) {
+                $this->translator->setLocale($previous);
+            }
         }
     }
 

@@ -73,13 +73,14 @@ class TestEmailController implements RequestHandlerInterface
             $payload = $campaign->compose($actor);
             $this->mailer->send($actor, $payload);
         } catch (Throwable $error) {
-            $kind = $this->guard->classify($error);
+            $classified = $this->guard->classifyDetailed($error);
+            $kind = $classified['kind'];
 
             if (SmtpGuard::shouldTrip($kind)) {
                 $this->guard->trip($kind);
             }
 
-            $detail = trim(SmtpGuard::describe($error));
+            $detail = trim($classified['detail']);
             $detail = $detail === '' ? $error::class : $detail;
 
             if (mb_strlen($detail) > 500) {
