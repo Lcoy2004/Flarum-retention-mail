@@ -7,6 +7,7 @@ import { endpoint, sendTestEmail, type CampaignChoice } from '../api';
 interface CampaignState {
   enabled: boolean;
   pending: boolean;
+  pendingCount: number;
   nextSendPoint?: string;
 }
 
@@ -24,6 +25,8 @@ interface StatusPayload {
   };
   rate: {
     remaining: number | null;
+    pending: number;
+    intervalSeconds: number | null;
   };
 }
 
@@ -89,6 +92,12 @@ export default class StatusPanel extends Component {
     }
   }
 
+  private paceLabel(seconds: number): Mithril.Children {
+    return seconds >= 60
+      ? trans('pace_minutes', { value: (seconds / 60).toFixed(1) })
+      : trans('pace_seconds', { value: seconds });
+  }
+
   private campaignRow(scope: CampaignChoice, state: CampaignState): Mithril.Children {
     return (
       <tr key={scope}>
@@ -101,7 +110,7 @@ export default class StatusPanel extends Component {
           </span>
         </td>
         <td>
-          {state.pending ? trans('pending_yes') : trans('pending_no')}
+          {state.pending ? trans('pending_count', { count: state.pendingCount }) : trans('pending_no')}
           {scope === 'digest' && state.nextSendPoint ? (
             <span className="RetentionMailReports-next RetentionMailStatus-next">
               {' · '}
@@ -194,6 +203,13 @@ export default class StatusPanel extends Component {
                 <p className="helpText RetentionMailStatus-cooldown">
                   {trans('cooldown_reason_' + data.guard.reason)} {trans('cooldown_until', { until: data.guard.until })}{' '}
                   {trans('cooldown_trips', { trips: data.guard.trips })}
+                </p>
+              ) : data.rate.pending > 0 && data.rate.intervalSeconds !== null ? (
+                <p className="helpText">
+                  {trans('rate_plan', {
+                    pending: data.rate.pending,
+                    pace: this.paceLabel(data.rate.intervalSeconds),
+                  })}
                 </p>
               ) : (
                 <p className="helpText">{trans('protection_help')}</p>

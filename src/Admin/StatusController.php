@@ -14,12 +14,14 @@ declare(strict_types=1);
 namespace Lcoy\RetentionMail\Admin;
 
 use Flarum\Http\RequestUtil;
+use Lcoy\RetentionMail\Backlog;
 use Lcoy\RetentionMail\Campaign\DigestCampaign;
 use Lcoy\RetentionMail\Campaign\InactiveCampaign;
 use Lcoy\RetentionMail\CampaignType;
 use Lcoy\RetentionMail\Digest\DigestAnchor;
 use Lcoy\RetentionMail\Mail\SmtpGuard;
 use Lcoy\RetentionMail\RateLimiter;
+use Lcoy\RetentionMail\SendPacer;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
@@ -37,6 +39,8 @@ class StatusController implements RequestHandlerInterface
         private readonly InactiveCampaign $inactive,
         private readonly DigestCampaign $digest,
         private readonly RateLimiter $rateLimiter,
+        private readonly SendPacer $pacer,
+        private readonly Backlog $backlog,
         private readonly SmtpGuard $guard,
         private readonly DigestAnchor $anchor,
     ) {
@@ -48,6 +52,7 @@ class StatusController implements RequestHandlerInterface
 
         $campaigns = [];
         $enabledCount = 0;
+        $pendingCounts = $this->backlog->counts();
 
         foreach (CampaignType::cases() as $type) {
             $campaign = match ($type) {
@@ -56,10 +61,12 @@ class StatusController implements RequestHandlerInterface
             };
             $enabled = $campaign->isEnabled();
             $enabledCount += $enabled ? 1 : 0;
+            $pendingCount = $pendingCounts[$type->value];
 
             $row = [
                 'enabled' => $enabled,
-                'pending' => $enabled && $campaign->isPending(),
+                'pending' => $pendingCount > 0,
+                'pendingCount' => $pendingCount,
             ];
 
             if ($type === CampaignType::Digest) {
@@ -70,9 +77,11 @@ class StatusController implements RequestHandlerInterface
             $campaigns[$type->value] = $row;
         }
 
+        $totalPending = (int) array_sum($pendingCounts);
         $guard = $this->guard->status();
         $remaining = $this->rateLimiter->remaining();
         $remaining = $remaining === PHP_INT_MAX ? null : $remaining;
+        $interval = $totalPending > 0 ? (int) round($this->pacer->plan($totalPending)['interval']) : null;
 
         if ($enabledCount === 0) {
             $state = 'stopped';
@@ -95,6 +104,8 @@ class StatusController implements RequestHandlerInterface
             'campaigns' => $campaigns,
             'rate' => [
                 'remaining' => $remaining,
+                'pending' => $totalPending,
+                'intervalSeconds' => $interval,
             ],
         ]);
     }

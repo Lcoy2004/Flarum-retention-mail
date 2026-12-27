@@ -19,16 +19,16 @@ use Lcoy\RetentionMail\Model\SendLog;
 use Throwable;
 
 /**
- * 全局发送配额与发信节奏，从发送日志实时计算。
+ * 全局发送配额与硬性限额，从发送日志实时计算。
  *
  * 两个活动共用同一组窗口：统计任意滚动 60/3600/86400 秒内的 'sent' 行数，
  * 因此限制对任意滑动分钟都成立，同一分钟内两个活动同时触发也不会一起超限。
  * 设为 0 表示禁用该窗口。所有已启用窗口合并为一条聚合查询，避免逐窗口
  * 往返数据库。
  *
- * 除了窗口硬上限，messageInterval() 还会把后台配置的每一项限额折算成
- * 单封邮件的最小间隔：越紧的那项限制决定节奏，避免每次调度触发就把
- * 当天配额集中发完，从而减少触发服务商风控/日限额的概率。
+ * 本类只回答「现在还能发多少」和「哪些窗口启用、折算出的硬安全间隔是
+ * 多少」；具体如何把积压平滑分配到全天由 SendPacer 根据待发人数与时间
+ * 计算，避免把配额集中打爆，也避免节奏过慢导致人群积压。
  */
 class RateLimiter
 {
@@ -66,7 +66,7 @@ class RateLimiter
     public function remaining(): int
     {
         /** @var array<int, int> 窗口秒数 => 上限 */
-        $windows = $this->activeWindows();
+        $windows = $this->windows();
 
         if ($windows === []) {
             return PHP_INT_MAX;
@@ -115,28 +115,13 @@ class RateLimiter
     }
 
     /**
-     * 单封邮件之间的最小安全间隔（秒）。
-     *
-     * 取以下所有已启用项中最大的一项：
-     *   - 批次节奏：seconds_between_batches / batch_size
-     *   - 每分钟上限：60 / max_per_minute
-     *   - 每小时上限：3600 / max_per_hour
-     *   - 每天上限：86400 / max_per_day
-     *
-     * 每天上限被折算成全程均匀间隔（例如 500 封/天 → 约 2.88 分钟一封），
-     * 这样无论调度器触发多少次，都不会在短时间内把日配额打满，既不会
-     * 越过服务商限额，也不会因为发送曲线陡增被反垃圾系统盯上。
+     * 由「批间暂停 ÷ 每批数量」折算的基础单封间隔（秒）。
      */
-    public function messageInterval(): float
+    public function baseInterval(): float
     {
         $pause = max(0.0, (float) $this->settings->get(self::PREFIX.'seconds_between_batches', 15));
-        $interval = $pause > 0 ? $pause / $this->batchSize() : 0.0;
 
-        foreach ($this->activeWindows() as $seconds => $limit) {
-            $interval = max($interval, $seconds / $limit);
-        }
-
-        return $interval;
+        return $pause > 0 ? $pause / $this->batchSize() : 0.0;
     }
 
     /**
@@ -169,7 +154,7 @@ class RateLimiter
      *
      * @return array<int, int>
      */
-    private function activeWindows(): array
+    public function windows(): array
     {
         $windows = [];
 

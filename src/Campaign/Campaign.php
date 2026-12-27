@@ -38,6 +38,12 @@ interface Campaign
     public function isPending(): bool;
 
     /**
+     * 当前到期收件人的准确数量，用于自适应发信节奏（把积压平滑摊到当天
+     * 剩余时间）。调度热路径只做 exists()，只有真正开始发送时才统计一次。
+     */
+    public function pendingCount(): int;
+
+    /**
      * 后台「预计推送人群」预览：当前全部到期收件人的总数，以及第 $page 页
      * 的 $limit 位样本（发货顺序与真实发送一致）。
      *

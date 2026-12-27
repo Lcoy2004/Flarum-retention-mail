@@ -52,12 +52,11 @@ use Throwable;
  * provider rate limits or invalid custom SMTP config) trip a persisted global
  * cooldown and abort the pass.
  *
- * Sending pace is derived from every configured limit (batch pause and
- * per-minute/hour/day caps, see RateLimiter::messageInterval()) and enforced
- * between individual mails, including across triggered runs via the last
- * successful send timestamp. Jitter is added upwards only, so no interval is
- * ever shorter than the safe value. A pass also enforces a wall-clock budget
- * well inside the job timeout, so long daily pacing never gets killed midway.
+ * 发送节奏由 SendPacer 根据「全部启用活动的到期积压 + 当天剩余时间」实时
+ * 计算：积压多时自动加速（最低到按分钟/小时/日限额折算出的硬安全间隔），
+ * 积压少时平滑分摊并保留最长 5 分钟的单封间隔，避免集中发送或长期停滞。
+ * 间隔包含不低于硬安全间隔的随机抖动，并跨调度运行参考上一封发送时间。
+ * 单次运行还设有远小于任务超时的墙钟预算，长间隔分段执行不会被中途强杀。
  */
 class BatchExecutor
 {
@@ -82,6 +81,8 @@ class BatchExecutor
 
     public function __construct(
         private readonly RateLimiter $rateLimiter,
+        private readonly SendPacer $pacer,
+        private readonly Backlog $backlog,
         private readonly CampaignMailer $mailer,
         private readonly CacheRepository $cache,
         private readonly LoggerInterface $logger,
@@ -132,11 +133,12 @@ class BatchExecutor
         // 成功者由去重时间戳自然离开资格查询，无需在此重复罗列，因此
         // 名单只随问题用户增长，健康批次不会携带越来越长的 IN 列表。
         $skipUserIds = [];
-        // 发送节奏由后台的批次暂停与分钟/小时/每日上限共同折算（见
-        // RateLimiter::messageInterval()），逐封执行；并参考上一封成功发送
-        // 的时间，让跨触发/积压任务之间也保持同样的最小间隔。
+        // 发送节奏由 SendPacer 根据全部启用活动的待发积压与当天剩余时间
+        // 自适应计算，逐封执行；并参考上一封发送时间，让跨触发/积压任务
+        // 之间也保持同样的安全间隔。全局积压只在取得执行锁后统计一次，
+        // 本次运行内按实际推进量递减，不必逐封查库。
         $batchSize = $this->rateLimiter->batchSize();
-        $messageInterval = $this->rateLimiter->messageInterval();
+        $pendingLeft = $this->backlog->pendingCount();
         $lastSent = $this->rateLimiter->lastSentAt();
         // send_log.sent_at 只精确到秒：实际发送可能发生在这 1 秒内的最后一刻。
         // 按「该秒 + 1」作为上一封的最晚发送时间，宁可多等不到 1 秒，也不
@@ -183,14 +185,17 @@ class BatchExecutor
 
                 if (! $campaign->shouldStillReceive($user)) {
                     $skipUserIds[$user->id] = true;
+                    $pendingLeft = max(0, $pendingLeft - 1);
 
                     continue;
                 }
 
+                // 每封前按最新积压与时刻重算目标间隔：名额充足时把积压
+                // 平滑摊到当天剩余时间；积压增长时自动缩短间隔（最低到
+                // 硬安全间隔），避免待回归人群持续积压。
                 // 先等待再渲染：预算到点时不会白白渲染一封最终不发的邮件，
-                // 长间隔期间也不持有渲染结果。等待缩短不了安全间隔，因为
-                // 基准仍是上一封实际发送时间，渲染耗时只会让间隔更长。
-                $wait = $this->pacingWait($messageInterval, $lastAttemptAt);
+                // 长间隔期间也不持有渲染结果。
+                $wait = $this->pacer->wait($this->pacer->plan($pendingLeft), $lastAttemptAt);
 
                 if ($wait > 0) {
                     // 等待会超出剩余预算：本次先不发这一封，也不记为失败，
@@ -255,6 +260,7 @@ class BatchExecutor
 
                 $sent++;
                 $batchSent++;
+                $pendingLeft = max(0, $pendingLeft - 1);
                 $consecutiveFailures = 0;
                 // 成功送达意味着 SMTP 通道恢复：清零之前的被锁升级计数。
                 $this->guard->recordSuccess();
@@ -357,28 +363,6 @@ class BatchExecutor
         }
 
         return self::RESULT_FAILED;
-    }
-
-    /**
-     * 计算距离下一封可发送还需等待多少秒。
-     *
-     * 抖动只向上加 0~30%：若像旧实现那样 ±30%，部分间隔会短于配置折算出的
-     * 安全间隔，在滑动窗口边界仍可能超限；只加不减则任意两封的间隔都不低于
-     * 安全值，同时保留随机性，避免机械节拍成为风控特征。
-     */
-    private function pacingWait(float $interval, ?float $lastAttemptAt): float
-    {
-        if ($interval <= 0) {
-            return 0.0;
-        }
-
-        $gap = $interval * (1.0 + random_int(0, 300) / 1000);
-
-        if ($lastAttemptAt === null) {
-            return 0.0;
-        }
-
-        return max(0.0, $gap - (microtime(true) - $lastAttemptAt));
     }
 
     /**

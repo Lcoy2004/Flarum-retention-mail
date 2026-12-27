@@ -39,15 +39,15 @@ lcoy-retention-mail:
       digest_default_opt_in_help: "开启时，所有未主动退出的用户默认收到周报；关闭时，仅主动订阅的用户收到。之后的修改只影响未做过明确选择的用户。"
       # -- 共享发送限制 --------------------------------------------------------
       rate_batch_size_label: 每批数量
-      rate_batch_size_help: "每批最多发送的邮件数（也决定下方节奏预算按多少封分摊）。默认 20。"
+      rate_batch_size_help: "每批最多取出的收件人数（也决定批间暂停折算成单封间隔的基准）。默认 20。"
       rate_seconds_between_batches_label: 批间暂停（秒）
-      rate_seconds_between_batches_help: "批次节奏预算：均匀分摊到每封之间并附加 0~+30% 随机抖动（只拉长不缩短），不再整批连发。例：每批 20、本项 15 → 至少每 0.75 秒一封。最终间隔取「本项折算值」与下方分钟/小时/每日限额折算值中的最大值，任何一项限制更紧都会自动放慢。设 0 不额外限速（仍受下方配额约束）。默认 15。"
+      rate_seconds_between_batches_help: "基础节奏预算：批间暂停 ÷ 每批数量得到基础单封间隔；实际间隔不会低于下方各项限额折算出的硬安全间隔，并附加 ±15% 随机抖动。例：每批 20、本项 15 → 基础间隔 0.75 秒。设 0 表示不额外设基础节奏（仍受下方配额约束）。默认 15。"
       rate_max_per_minute_label: 每分钟上限
-      rate_max_per_minute_help: "任意连续 60 秒内的最大发信量，两个任务合并计算；同时折算为单封最小间隔（60 ÷ 本项秒）。0 表示不限。默认 60。"
+      rate_max_per_minute_help: "任意连续 60 秒内的最大发信量，两个活动合并计算；同时折算为硬安全间隔（60 ÷ 本项秒），自适应节奏绝不会快于它。0 表示不限。默认 60。"
       rate_max_per_hour_label: 每小时上限
-      rate_max_per_hour_help: "任意连续一小时内的最大发信量，两个任务合并计算；同时折算为单封最小间隔（3600 ÷ 本项秒）。0 表示不限。"
+      rate_max_per_hour_help: "任意连续一小时内的最大发信量，两个活动合并计算；同时折算为硬安全间隔（3600 ÷ 本项秒），自适应节奏绝不会快于它。0 表示不限。"
       rate_max_per_day_label: 每天上限
-      rate_max_per_day_help: "任意连续 24 小时内的最大发信量，两个任务合并计算。会折算为单封最小间隔（86400 ÷ 本项秒），把日配额均匀铺开到全天，而不是一次调度触发就集中发完，从源头避免撞到服务商日限额。请按邮箱服务商允许的每日发信量填写。0 表示不限（不推荐）。默认 500。"
+      rate_max_per_day_help: "任意连续 24 小时内的最大发信量，两个活动合并计算；折算为硬安全间隔（86400 ÷ 本项秒）。实际节奏会把全部待发人数按当天剩余时间平滑分配：积压多时自动加速（最快到硬安全间隔），积压少时最多约 5 分钟一封，既不会一次触发集中发完，也不会让小队列长期停滞。请按邮箱服务商允许的每日发信量填写。0 表示不限（不推荐）。默认 500。"
       # -- 扩展独立 SMTP -------------------------------------------------------
       group_smtp_label: 独立 SMTP（可选）
       smtp_enabled_label: 使用独立 SMTP 发送留存邮件
@@ -93,7 +93,7 @@ lcoy-retention-mail:
       state_cooldown: 冷却中
       state_stopped: 已停止
       state_limited: 配额受限
-      state_help_normal: "扩展运行正常：已启用的活动会在到期的 5 分钟调度槽位自动入队并发送。"
+      state_help_normal: "扩展运行正常：已启用的活动会在到期的 5 分钟调度槽位自动入队，并按限额与当前积压自适应分配发送节奏。"
       state_help_cooldown: "SMTP 已进入保护冷却：期间不会入队或连接 SMTP，冷却结束后自动恢复，修复账号后也可执行 --reset-cooldown 立即解除。"
       state_help_stopped: "召回邮件与每周周报均未启用，当前不会发送任何邮件。"
       state_help_limited: "当前发送配额已用尽，等待统计窗口滑出后会自动恢复发送。"
@@ -105,7 +105,7 @@ lcoy-retention-mail:
       campaign_digest: 每周周报
       enabled_on: 已启用
       enabled_off: 未启用
-      pending_yes: 有待发送收件人
+      pending_count: "{count} 人待发送"
       pending_no: 当前无到期收件人
       next_send: "下次运行：{time}"
       protection_title: SMTP 保护与配额
@@ -113,6 +113,9 @@ lcoy-retention-mail:
       protection_cooldown: 冷却中
       rate_remaining: "剩余配额：{count} 封"
       rate_unlimited: "剩余配额：不限"
+      rate_plan: "当前待发 {pending} 人，自适应节奏约每 {pace} 一封；按当天剩余时间平滑分配，并始终受配额上限约束。"
+      pace_seconds: "{value} 秒"
+      pace_minutes: "{value} 分钟"
       protection_help: "SMTP 通道正常，未触发全局冷却。"
       cooldown_reason_auth: "原因：SMTP 认证失败或账号被锁定。"
       cooldown_reason_rate_limit: "原因：SMTP 服务商限流或拒收。"

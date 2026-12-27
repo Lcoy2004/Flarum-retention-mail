@@ -42,6 +42,11 @@ abstract class AbstractCampaign implements Campaign
         return $this->isEnabled() && $this->query()->exists();
     }
 
+    public function pendingCount(): int
+    {
+        return (int) $this->query()->count();
+    }
+
     public function recipients(int $limit, array $excludeUserIds = [], int $offset = 0): Collection
     {
         return $this->recipientsFromQuery($this->query(), $limit, $excludeUserIds, $offset);

@@ -107,7 +107,7 @@ return [
         ->default('lcoy-retention-mail.rate.batch_size', 20)
         ->default('lcoy-retention-mail.rate.seconds_between_batches', 15)
         // 0 表示该窗口不限；日上限默认 500（多数服务商的保守值），
-        // 同时会折算成单封间隔把配额均匀铺开。
+        // 折算为硬安全间隔；实际节奏由 SendPacer 按当天积压平滑分配。
         ->default('lcoy-retention-mail.rate.max_per_minute', 60)
         ->default('lcoy-retention-mail.rate.max_per_hour', 0)
         ->default('lcoy-retention-mail.rate.max_per_day', 500)
