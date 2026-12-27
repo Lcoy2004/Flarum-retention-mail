@@ -48,6 +48,13 @@ class DigestCampaign extends AbstractCampaign
 
     private ?int $maxDiscussions = null;
 
+    /**
+     * 启用区块的哈希索引：逐封渲染时 O(1) 判断，避免每人多次 in_array。
+     *
+     * @var array<string, bool>|null
+     */
+    private ?array $sectionFlags = null;
+
     /** 本次运行固定的周切点：资格查询与正文内容必须用同一个（见 sendPoint()） */
     private ?Carbon $sendPoint = null;
 
@@ -219,7 +226,7 @@ class DigestCampaign extends AbstractCampaign
      */
     protected function orderRecipients(Builder $query): Builder
     {
-        if (in_array(DigestContent::SECTION_FOLLOWED, $this->enabledSections(), true)) {
+        if ($this->sectionEnabled(DigestContent::SECTION_FOLLOWED)) {
             $query->with('groups');
         }
 
@@ -246,14 +253,13 @@ class DigestCampaign extends AbstractCampaign
         }
 
         $sendPoint = $this->sendPoint();
-        $enabled = $this->enabledSections();
         $max = $this->maxDiscussions();
 
-        $activeDiscussions = in_array(DigestContent::SECTION_ACTIVE, $enabled, true)
+        $activeDiscussions = $this->sectionEnabled(DigestContent::SECTION_ACTIVE)
             ? $this->content->activeDiscussions($sendPoint, $max)
             : null;
 
-        $stats = in_array(DigestContent::SECTION_STATS, $enabled, true)
+        $stats = $this->sectionEnabled(DigestContent::SECTION_STATS)
             ? $this->content->stats($sendPoint)
             : null;
 
@@ -279,14 +285,13 @@ class DigestCampaign extends AbstractCampaign
      */
     private function personalData(User $user, Carbon $sendPoint): array
     {
-        $enabled = $this->enabledSections();
         $max = $this->maxDiscussions();
 
         return [
-            'followed' => in_array(DigestContent::SECTION_FOLLOWED, $enabled, true)
+            'followed' => $this->sectionEnabled(DigestContent::SECTION_FOLLOWED)
                 ? $this->content->followedDiscussions($user, $sendPoint, $max)
                 : null,
-            'interactions' => in_array(DigestContent::SECTION_INTERACTIONS, $enabled, true)
+            'interactions' => $this->sectionEnabled(DigestContent::SECTION_INTERACTIONS)
                 ? $this->content->interactions($user, $sendPoint)
                 : null,
         ];
@@ -298,6 +303,13 @@ class DigestCampaign extends AbstractCampaign
     private function enabledSections(): array
     {
         return $this->enabledSections ??= $this->content->enabledSections();
+    }
+
+    private function sectionEnabled(string $section): bool
+    {
+        $this->sectionFlags ??= array_fill_keys($this->enabledSections(), true);
+
+        return isset($this->sectionFlags[$section]);
     }
 
     private function maxDiscussions(): int

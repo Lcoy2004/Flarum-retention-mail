@@ -111,16 +111,8 @@ class SmtpGuard
     }
 
     /**
-     * 把传输层异常归类为处理方式之一。
-     */
-    public function classify(Throwable $error): string
-    {
-        return $this->classifyDetailed($error)['kind'];
-    }
-
-    /**
-     * 归类异常并返回完整异常链摘要：一次遍历同时满足分类与错误展示，
-     * 避免调用方分类后又重复拼接整个异常链。
+     * 把传输层异常归类为处理方式之一，并返回完整异常链摘要：一次遍历
+     * 同时满足分类与错误展示，避免调用方分类后又重复拼接整个异常链。
      *
      * @return array{kind: string, detail: string}
      */

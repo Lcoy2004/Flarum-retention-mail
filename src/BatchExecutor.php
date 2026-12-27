@@ -346,18 +346,22 @@ class BatchExecutor
                 // 邮件已经发出：之后的入库失败绝不能进入重试循环导致重复发信。
                 return $this->persistSent($campaign, $user);
             } catch (Throwable $e) {
-                $kind = $this->guard->classify($e);
+                // 分类与错误摘要一次遍历完成，后续写日志/发信记录直接复用，
+                // 不再重复拼接整条异常链。
+                $classified = $this->guard->classifyDetailed($e);
+                $kind = $classified['kind'];
+                $detail = $classified['detail'];
 
                 // 账号被锁 / 认证失败 / 服务商限流 / 独立 SMTP 配置无效：
                 // 继续重试或换下一个收件人只会加深风控或空耗队列。记录一次
                 // 失败、触发全局冷却并中止本轮。
                 if (SmtpGuard::shouldTrip($kind)) {
-                    $this->fail($campaign, $user, $e);
+                    $this->fail($campaign, $user, $e, $detail);
                     $until = $this->guard->trip($kind);
                     $this->logError('[lcoy/retention-mail] SMTP '.$kind.' failure; sending paused until '.$until->toDateTimeString().'.', [
                         'campaign' => $campaign->type()->value,
                         'user_id' => $user->id,
-                        'reason' => SmtpGuard::describe($e),
+                        'reason' => $detail,
                     ]);
 
                     return self::RESULT_BLOCKED;
@@ -365,13 +369,13 @@ class BatchExecutor
 
                 // 收件人不存在 / 地址被拒：重试不会改变结果，直接跳过。
                 if ($kind === SmtpGuard::KIND_PERMANENT) {
-                    $this->fail($campaign, $user, $e);
+                    $this->fail($campaign, $user, $e, $detail);
 
                     return self::RESULT_PERMANENT;
                 }
 
                 if ($attempt === self::SEND_ATTEMPTS) {
-                    $this->fail($campaign, $user, $e);
+                    $this->fail($campaign, $user, $e, $detail);
                 } else {
                     // 指数退避：首次失败等 1 秒、第二次等 2 秒，别对临时故障猛敲。
                     usleep(1_000_000 * (2 ** ($attempt - 1)));
@@ -408,11 +412,12 @@ class BatchExecutor
         }
     }
 
-    private function fail(Campaign $campaign, User $user, Throwable $error): void
+    private function fail(Campaign $campaign, User $user, Throwable $error, ?string $detail = null): void
     {
         // 保存完整异常链：SMTP 返回码常在内层异常里，只写最外层消息会丢失
         // 454/535 等关键响应码，后台排查与状态展示都依赖它。
-        $detail = SmtpGuard::describe($error);
+        // 调用方已完成分类时直接复用摘要；渲染失败等路径没有预生成，这里补算。
+        $detail ??= SmtpGuard::describe($error);
         $detail = $detail === '' ? $error::class : $detail;
 
         try {

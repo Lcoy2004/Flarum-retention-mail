@@ -38,6 +38,12 @@ class InactiveCampaign extends AbstractCampaign
     /** @var array<string, array{subject: string, body: string, text: string}> */
     private array $templatesByLocale = [];
 
+    /** 本次运行内不变，避免每批取人时重复读取设置与解析排除组 */
+    private ?int $daysThreshold = null;
+    private ?int $minRegisteredDays = null;
+    /** @var int[]|null */
+    private ?array $excludedGroups = null;
+
     public function __construct(
         SettingsRepositoryInterface $settings,
         private readonly TemplateRenderer $renderer,
@@ -113,10 +119,11 @@ class InactiveCampaign extends AbstractCampaign
      */
     protected function query(): Builder
     {
-        $days = max(1, (int) $this->settings->get(self::PREFIX.'days_threshold', 30));
+        $days = $this->daysThreshold ??= max(1, (int) $this->settings->get(self::PREFIX.'days_threshold', 30));
+        $minRegisteredDays = $this->minRegisteredDays ??= max(0, (int) $this->settings->get(self::PREFIX.'min_registered_days', 7));
         $now = Carbon::now();
         $cutoff = $now->copy()->subDays($days);
-        $registeredBefore = $now->copy()->subDays(max(0, (int) $this->settings->get(self::PREFIX.'min_registered_days', 7)));
+        $registeredBefore = $now->copy()->subDays($minRegisteredDays);
 
         $query = $this->audienceQuery('inactive_reminder_opted_out')
             ->where('joined_at', '<=', $registeredBefore)
@@ -155,9 +162,13 @@ class InactiveCampaign extends AbstractCampaign
      */
     private function excludedGroups(): array
     {
+        if ($this->excludedGroups !== null) {
+            return $this->excludedGroups;
+        }
+
         $raw = (string) $this->settings->get(self::PREFIX.'exclude_groups', '');
 
-        return array_values(array_filter(array_map(
+        return $this->excludedGroups = array_values(array_filter(array_map(
             static fn (string $id): int => (int) trim($id),
             explode(',', $raw)
         ), static fn (int $id): bool => $id > 0));
