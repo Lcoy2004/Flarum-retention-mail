@@ -109,14 +109,19 @@ lcoy-retention-mail:
       pending_no: 当前无到期收件人
       next_send: "下次运行：{time}"
       protection_title: SMTP 保护与配额
-      protection_ok: 未触发保护
+      protection_ok: 当前无冷却
       protection_cooldown: 冷却中
-      rate_remaining: "剩余配额：{count} 封"
-      rate_unlimited: "剩余配额：不限"
+      rate_remaining: "本地剩余配额：{count} 封"
+      rate_unlimited: "本地剩余配额：不限"
       rate_plan: "当前待发 {pending} 人，自适应节奏约每 {pace} 一封；按当天剩余时间平滑分配，并始终受配额上限约束。"
       pace_seconds: "{value} 秒"
       pace_minutes: "{value} 分钟"
-      protection_help: "SMTP 通道正常，未触发全局冷却。"
+      protection_help: "当前没有生效中的全局冷却。保护状态依据 SMTP 返回的错误码（如 454 限流、535 认证失败）判定；单次发送成功不代表后续不会被限额，本地剩余配额也不等于服务商额度。"
+      last_success: "最近成功发送：{time}"
+      last_success_none: "尚无成功发送记录。"
+      last_failure: "最近失败：{time} · {error}"
+      last_failure_none: "暂无失败记录。"
+      last_failure_unknown: "未记录错误详情"
       cooldown_reason_auth: "原因：SMTP 认证失败或账号被锁定。"
       cooldown_reason_rate_limit: "原因：SMTP 服务商限流或拒收。"
       cooldown_reason_config: "原因：自定义 SMTP 配置不完整或无效。"

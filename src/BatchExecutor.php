@@ -357,7 +357,7 @@ class BatchExecutor
                     $this->logError('[lcoy/retention-mail] SMTP '.$kind.' failure; sending paused until '.$until->toDateTimeString().'.', [
                         'campaign' => $campaign->type()->value,
                         'user_id' => $user->id,
-                        'reason' => $e->getMessage(),
+                        'reason' => SmtpGuard::describe($e),
                     ]);
 
                     return self::RESULT_BLOCKED;
@@ -410,13 +410,18 @@ class BatchExecutor
 
     private function fail(Campaign $campaign, User $user, Throwable $error): void
     {
+        // 保存完整异常链：SMTP 返回码常在内层异常里，只写最外层消息会丢失
+        // 454/535 等关键响应码，后台排查与状态展示都依赖它。
+        $detail = SmtpGuard::describe($error);
+        $detail = $detail === '' ? $error::class : $detail;
+
         try {
             SendLog::record(
                 $user->id,
                 $campaign->type(),
                 $user->email,
                 SendLog::STATUS_FAILED,
-                $error->getMessage()
+                $detail
             );
         } catch (Throwable $recordError) {
             // 失败日志写不进去（数据库瞬断等）也不能中断整批发送：
@@ -431,7 +436,7 @@ class BatchExecutor
         // outside the send log too.
         $this->logError('[lcoy/retention-mail] '.$campaign->type()->value.' send failed.', [
             'user_id' => $user->id,
-            'reason' => $error->getMessage(),
+            'reason' => $detail,
         ]);
     }
 

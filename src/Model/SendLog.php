@@ -77,4 +77,16 @@ class SendLog extends AbstractModel
 
         return $log;
     }
+
+    /**
+     * 最近一次指定状态的发送记录，供后台状态面板展示最近成功/失败。
+     */
+    public static function latestByStatus(string $status): ?static
+    {
+        return static::query()
+            ->where('status', $status)
+            ->orderByDesc('sent_at')
+            ->orderByDesc('id')
+            ->first();
+    }
 }

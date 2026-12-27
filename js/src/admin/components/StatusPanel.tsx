@@ -18,6 +18,9 @@ interface StatusPayload {
     reason: string;
     until: string | null;
     trips: number;
+    lastSuccessAt: string | null;
+    lastFailureAt: string | null;
+    lastFailure: string | null;
   };
   campaigns: {
     inactive: CampaignState;
@@ -214,6 +217,22 @@ export default class StatusPanel extends Component {
               ) : (
                 <p className="helpText">{trans('protection_help')}</p>
               )}
+
+              <div className="RetentionMailStatus-history">
+                <p className="helpText">
+                  {data.guard.lastSuccessAt
+                    ? trans('last_success', { time: data.guard.lastSuccessAt })
+                    : trans('last_success_none')}
+                </p>
+                <p className={'helpText' + (data.guard.lastFailureAt ? ' RetentionMailStatus-error' : '')}>
+                  {data.guard.lastFailureAt
+                    ? trans('last_failure', {
+                        time: data.guard.lastFailureAt,
+                        error: data.guard.lastFailure || trans('last_failure_unknown'),
+                      })
+                    : trans('last_failure_none')}
+                </p>
+              </div>
             </div>
           </>
         ) : null}

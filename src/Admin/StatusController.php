@@ -18,6 +18,7 @@ use Lcoy\RetentionMail\Backlog;
 use Lcoy\RetentionMail\CampaignType;
 use Lcoy\RetentionMail\Digest\DigestAnchor;
 use Lcoy\RetentionMail\Mail\SmtpGuard;
+use Lcoy\RetentionMail\Model\SendLog;
 use Lcoy\RetentionMail\RateLimiter;
 use Lcoy\RetentionMail\SendPacer;
 use Psr\Http\Message\ResponseInterface;
@@ -76,6 +77,17 @@ class StatusController implements RequestHandlerInterface
         $remaining = $remaining === PHP_INT_MAX ? null : $remaining;
         $interval = $totalPending > 0 ? (int) round($this->pacer->plan($totalPending)['interval']) : null;
 
+        // 最近发送结果直接来自 send_log：成功与失败分开展示，避免把
+        // “没有生效中的冷却”误解成“SMTP 一定没有被限额”。
+        $lastSuccessAt = $this->rateLimiter->lastSentAt();
+        $lastFailure = SendLog::latestByStatus(SendLog::STATUS_FAILED);
+        $lastFailureError = $lastFailure?->error_message;
+        $lastFailureError = is_string($lastFailureError) ? trim($lastFailureError) : '';
+
+        if (mb_strlen($lastFailureError) > 500) {
+            $lastFailureError = mb_substr($lastFailureError, 0, 500).'…';
+        }
+
         if ($enabledCount === 0) {
             $state = 'stopped';
         } elseif ($guard['active']) {
@@ -93,6 +105,9 @@ class StatusController implements RequestHandlerInterface
                 'reason' => $guard['reason'],
                 'until' => $guard['until']?->format('Y-m-d H:i:s'),
                 'trips' => $guard['trips'],
+                'lastSuccessAt' => $lastSuccessAt?->format('Y-m-d H:i:s'),
+                'lastFailureAt' => $lastFailure?->sent_at?->format('Y-m-d H:i:s'),
+                'lastFailure' => $lastFailureError === '' ? null : $lastFailureError,
             ],
             'campaigns' => $campaigns,
             'rate' => [
