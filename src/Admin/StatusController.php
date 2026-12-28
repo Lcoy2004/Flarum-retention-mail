@@ -82,11 +82,7 @@ class StatusController implements RequestHandlerInterface
         $lastSuccessAt = $this->rateLimiter->lastSentAt();
         $lastFailure = SendLog::latestByStatus(SendLog::STATUS_FAILED);
         $lastFailureError = $lastFailure?->error_message;
-        $lastFailureError = is_string($lastFailureError) ? trim($lastFailureError) : '';
-
-        if (mb_strlen($lastFailureError) > 500) {
-            $lastFailureError = mb_substr($lastFailureError, 0, 500).'…';
-        }
+        $lastFailureError = SmtpGuard::summarize(is_string($lastFailureError) ? $lastFailureError : '');
 
         if ($enabledCount === 0) {
             $state = 'stopped';

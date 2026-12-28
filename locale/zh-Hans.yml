@@ -124,6 +124,7 @@ lcoy-retention-mail:
       last_failure_unknown: "未记录错误详情"
       cooldown_reason_auth: "原因：SMTP 认证失败或账号被锁定。"
       cooldown_reason_rate_limit: "原因：SMTP 服务商限流或拒收。"
+      cooldown_reason_content: "原因：邮件被 SMTP 服务商内容审核拒收（如判定为垃圾邮件、违规内容或超出限制）。"
       cooldown_reason_config: "原因：自定义 SMTP 配置不完整或无效。"
       cooldown_reason_delivery: "原因：连续投递失败（SMTP 不可达）。"
       cooldown_reason_: "原因：SMTP 暂时不可用。"
@@ -192,11 +193,12 @@ lcoy-retention-mail:
 
         回来逛逛：{login_url}
 
+        你收到这封邮件，是因为你曾在 {forum_title} 注册过账号。
         退订此类邮件：
         {unsubscribe_url}
       body_default: |-
-        <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
-        <html xmlns="http://www.w3.org/1999/xhtml">
+        <!DOCTYPE html>
+        <html lang="zh-CN">
         <head>
         <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -207,7 +209,6 @@ lcoy-retention-mail:
         <title>{forum_title}</title>
         </head>
         <body style="margin:0;padding:0;width:100%;background-color:#f5f6f7;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
-        <div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;color:#f5f6f7;font-size:1px;line-height:1px;mso-hide:all;">{forum_title} 有了新动态，回来看看大家在聊什么。</div>
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f5f6f7;border-collapse:collapse;">
             <tr>
                 <td align="center" style="padding:28px 12px;">

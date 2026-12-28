@@ -80,14 +80,13 @@ class TestEmailController implements RequestHandlerInterface
                 $this->guard->trip($kind);
             }
 
-            $detail = trim($classified['detail']);
-            $detail = $detail === '' ? $error::class : $detail;
+            $detail = SmtpGuard::summarize($classified['detail'], $error::class);
+            $hint = match ($kind) {
+                SmtpGuard::KIND_CONTENT => '（邮件被服务商内容审核拒收，请检查主题、正文、模板和链接；修正后可直接重新发送测试邮件）',
+                default => '',
+            };
 
-            if (mb_strlen($detail) > 500) {
-                $detail = mb_substr($detail, 0, 500).'…';
-            }
-
-            throw new ValidationException(['testEmail' => '测试邮件发送失败：'.$detail]);
+            throw new ValidationException(['testEmail' => '测试邮件发送失败：'.$detail.$hint]);
         }
 
         // 手动测试成功即确认当前通道可用：解除既有冷却与累计升级次数。

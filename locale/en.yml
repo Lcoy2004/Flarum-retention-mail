@@ -124,6 +124,7 @@ lcoy-retention-mail:
       last_failure_unknown: "no error detail recorded"
       cooldown_reason_auth: "Reason: SMTP authentication failed or the mailbox is locked."
       cooldown_reason_rate_limit: "Reason: the SMTP provider is rate limiting or rejecting mail."
+      cooldown_reason_content: "Reason: the SMTP provider rejected the message content (spam/abuse audit or size limit)."
       cooldown_reason_config: "Reason: the dedicated SMTP configuration is incomplete or invalid."
       cooldown_reason_delivery: "Reason: repeated delivery failures (SMTP unreachable)."
       cooldown_reason_: "Reason: SMTP is temporarily unavailable."
@@ -192,11 +193,12 @@ lcoy-retention-mail:
 
         Come back and catch up: {login_url}
 
+        You are receiving this because you registered on {forum_title}.
         Unsubscribe from these emails:
         {unsubscribe_url}
       body_default: |-
-        <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
-        <html xmlns="http://www.w3.org/1999/xhtml">
+        <!DOCTYPE html>
+        <html lang="en">
         <head>
         <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -207,7 +209,6 @@ lcoy-retention-mail:
         <title>{forum_title}</title>
         </head>
         <body style="margin:0;padding:0;width:100%;background-color:#f5f6f7;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
-        <div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;color:#f5f6f7;font-size:1px;line-height:1px;mso-hide:all;">{forum_title} has news waiting — come and see what everyone is talking about.</div>
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f5f6f7;border-collapse:collapse;">
             <tr>
                 <td align="center" style="padding:28px 12px;">

@@ -129,7 +129,7 @@ class DigestRenderer
      */
     private function buildBody(string $locale, array $data, array $personal): string
     {
-        $chrome = $this->chromeByLocale[$locale] ??= $this->buildChrome($data);
+        $chrome = $this->chromeByLocale[$locale] ??= $this->buildChrome($locale, $data);
 
         $sections = '';
 
@@ -169,8 +169,9 @@ class DigestRenderer
      *     statsLines: string[],
      * }
      */
-    private function buildChrome(array $data): array
+    private function buildChrome(string $locale, array $data): array
     {
+        $lang = $this->escape(str_replace('_', '-', $locale));
         $range = $data['sendPoint']->copy()->subDays(7)->format('Y-m-d').' – '.$data['sendPoint']->format('Y-m-d');
         $greeting = $this->escape($this->t('greeting'));
         $header = $this->escape($this->t('digest_header', ['range' => $range]));
@@ -185,13 +186,14 @@ class DigestRenderer
         // - 全 table 布局：Outlook 用 Word 引擎，flex/grid 完全不支持；
         // - 样式全部内联：Gmail 与部分企业网关会剥离 <head> 里的 <style>；
         // - 600px 上限 + MSO 条件注释：Outlook 不认 max-width，靠注释给固定宽度；
-        // - preheader：收件箱列表里显示的那行摘要，不设则会抓到页脚文字；
+        // - 不使用隐藏 preheader：display:none / 1px 隐藏文本容易被服务商内容审核
+        //   判定为垃圾邮件，摘要直接放在可见的页眉与首段；
         // - 不引用任何外部图片/背景图：Outlook 不支持背景图，且外链图片默认被拦截；
         // - color-scheme 声明浅色：避免客户端自动反色把品牌色反转；
         // - 颜色全部来自 {theme_color} 占位符（站点主题色），不写死品牌色。
         $head = <<<HTML
-        <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
-        <html xmlns="http://www.w3.org/1999/xhtml">
+        <!DOCTYPE html>
+        <html lang="{$lang}">
         <head>
         <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -202,7 +204,6 @@ class DigestRenderer
         <title>{forum_title}</title>
         </head>
         <body style="margin:0;padding:0;width:100%;background-color:#f5f6f7;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
-        <div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;color:#f5f6f7;font-size:1px;line-height:1px;mso-hide:all;">{$header} · {forum_title}</div>
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f5f6f7;border-collapse:collapse;">
             <tr>
                 <td align="center" style="padding:28px 12px;">
@@ -307,6 +308,7 @@ class DigestRenderer
         }
 
         $suffix[] = '';
+        $suffix[] = $this->t('footer_reason');
         $suffix[] = '{forum_url}';
         $suffix[] = $this->t('unsubscribe_link').': {unsubscribe_url}';
 
@@ -362,7 +364,7 @@ class DigestRenderer
      */
     private function buildText(string $locale, array $data, array $personal): string
     {
-        $chrome = $this->chromeByLocale[$locale] ??= $this->buildChrome($data);
+        $chrome = $this->chromeByLocale[$locale] ??= $this->buildChrome($locale, $data);
 
         $lines = $chrome['prefix'];
 
