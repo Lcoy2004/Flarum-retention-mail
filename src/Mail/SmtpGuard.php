@@ -52,10 +52,16 @@ class SmtpGuard
     private const KEY_TRIPS = self::PREFIX.'trips';
     private const KEY_REASON = self::PREFIX.'reason';
 
-    /** 首次触发冷却的基础时长（分钟），按故障类型区分 */
+    /**
+     * 首次触发冷却的基础时长（分钟），按故障类型区分。
+     *
+     * 限流/行为反垃圾通常不是分钟级窗口，而是服务商持续数小时的风控标记；
+     * 1 小时就自动重试很容易在冷却结束后立刻再次命中并再次升级，所以限流
+     * 从 4 小时起步，宁可慢一点也不要反复撞服务商的风控。
+     */
     private const BASE_COOLDOWN_MINUTES = [
         self::KIND_AUTH => 120,
-        self::KIND_RATE_LIMIT => 60,
+        self::KIND_RATE_LIMIT => 240,
         self::KIND_CONTENT => 60,
         self::KIND_DELIVERY => 30,
         self::KIND_CONFIG => 60,

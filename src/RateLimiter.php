@@ -150,6 +150,20 @@ class RateLimiter
     }
 
     /**
+     * 后台展示用的本地窗口上限（分钟/小时/每天），0 表示该窗口不限。
+     *
+     * @return array{minute: int, hour: int, day: int}
+     */
+    public function limits(): array
+    {
+        return [
+            'minute' => $this->limit('max_per_minute'),
+            'hour' => $this->limit('max_per_hour'),
+            'day' => $this->limit('max_per_day'),
+        ];
+    }
+
+    /**
      * 已启用的限额窗口：窗口秒数 => 上限。0 表示不限，不参与配额与节奏计算。
      *
      * @return array<int, int>

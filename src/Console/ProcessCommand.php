@@ -18,10 +18,12 @@ use Illuminate\Contracts\Queue\Queue;
 use Lcoy\RetentionMail\BatchExecutor;
 use Lcoy\RetentionMail\Campaign\Campaign;
 use Lcoy\RetentionMail\CampaignType;
+use Lcoy\RetentionMail\Job\CampaignQueueMarker;
 use Lcoy\RetentionMail\Job\ProcessCampaign;
 use Lcoy\RetentionMail\Mail\SmtpGuard;
 use Lcoy\RetentionMail\RateLimiter;
 use Symfony\Component\Console\Input\InputOption;
+use Throwable;
 
 /**
  * 两个活动的统一处理入口——由 Flarum 内置调度器触发（extend.php 中每个活动
@@ -76,13 +78,14 @@ class ProcessCommand extends AbstractCommand
         }
 
         // 被锁/限流后的冷却期：连队列任务都不推，彻底不碰 SMTP。
-        $until = $guard->cooldownUntil();
+        $guardStatus = $guard->status();
 
-        if ($until !== null) {
+        if ($guardStatus['active'] && $guardStatus['until'] !== null) {
             $this->info(sprintf(
-                'SMTP 发送保护冷却中（%s），将于 %s 自动恢复；修复后可执行 php flarum retention-mail:process --reset-cooldown 立即解除。',
-                $this->reasonLabel($guard->lastReason()),
-                $until->toDateTimeString()
+                'SMTP 发送保护冷却中（%s，已连续触发 %d 次），将于 %s 自动恢复；修复后可执行 php flarum retention-mail:process --reset-cooldown 立即解除。',
+                $this->reasonLabel($guardStatus['reason']),
+                $guardStatus['trips'],
+                $guardStatus['until']->toDateTimeString()
             ));
 
             return 0;
@@ -122,9 +125,28 @@ class ProcessCommand extends AbstractCommand
             } else {
                 /** @var Queue $queue */
                 $queue = resolve(Queue::class);
-                $queue->push(new ProcessCampaign($campaign->type()));
+                /** @var CampaignQueueMarker $markers */
+                $markers = resolve(CampaignQueueMarker::class);
+                $type = $campaign->type();
+                $token = $markers->reserve($type);
 
-                $this->info(sprintf('%s：任务已入队。', $campaign->type()->value));
+                // 排队/执行标记：上一轮任务还没结束（单轮最长 540 秒）时，
+                // 后续 5 分钟槽位直接跳过，避免重复入队把队列越堆越长。
+                if ($token === null) {
+                    $this->info(sprintf('%s：已有任务正在排队或执行，跳过重复入队。', $type->value));
+
+                    continue;
+                }
+
+                try {
+                    $queue->push(new ProcessCampaign($type, $token));
+                } catch (Throwable $e) {
+                    $markers->release($type, $token);
+
+                    throw $e;
+                }
+
+                $this->info(sprintf('%s：任务已入队。', $type->value));
             }
         }
 
@@ -138,8 +160,9 @@ class ProcessCommand extends AbstractCommand
     {
         return match ($reason) {
             SmtpGuard::KIND_AUTH => 'SMTP 认证失败或账号被锁定',
-            SmtpGuard::KIND_RATE_LIMIT => 'SMTP 服务商限流或拒收',
-            SmtpGuard::KIND_CONFIG => '自定义 SMTP 配置不完整或无效',
+            SmtpGuard::KIND_RATE_LIMIT => 'SMTP 服务商限流或行为反垃圾拦截（发送过于频繁）',
+            SmtpGuard::KIND_CONTENT => '邮件被服务商内容审核拒收',
+            SmtpGuard::KIND_CONFIG => 'SMTP 发件身份/中继配置被拒绝',
             default => '连续投递失败（SMTP 不可达）',
         };
     }

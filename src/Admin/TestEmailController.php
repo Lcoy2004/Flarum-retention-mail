@@ -83,6 +83,9 @@ class TestEmailController implements RequestHandlerInterface
             $detail = SmtpGuard::summarize($classified['detail'], $error::class);
             $hint = match ($kind) {
                 SmtpGuard::KIND_CONTENT => '（邮件被服务商内容审核拒收，请检查主题、正文、模板和链接；修正后可直接重新发送测试邮件）',
+                SmtpGuard::KIND_RATE_LIMIT => '（服务商判定发送过于频繁或触发行为反垃圾，请等待冷却结束后再试，并建议调低本地每日/每小时上限）',
+                SmtpGuard::KIND_AUTH => '（请检查 SMTP 用户名、密码/授权码以及服务器配置）',
+                SmtpGuard::KIND_CONFIG => '（请检查 SMTP 发件地址、用户名与中继权限配置）',
                 default => '',
             };
 

@@ -99,9 +99,9 @@ class DigestRenderer
         $placeholders = $this->placeholders->placeholders($user, $unsubscribeUrl);
 
         return new MailPayload(
-            $this->placeholders->renderSubject($subject, $placeholders),
+            $this->placeholders->renderText($subject, $placeholders),
             $this->placeholders->renderHtml($body, $placeholders),
-            $this->placeholders->renderSubject($text, $placeholders),
+            $this->placeholders->renderText($text, $placeholders),
             $placeholders['{unsubscribe_url}'],
         );
     }

@@ -53,12 +53,12 @@ final class Backlog
     }
 
     /**
-     * 当前全部到期收件人的合计数量（发送队列的真实积压量）：直接统计
-     * 各已启用活动，未启用的记为 0，不再经由中间数组汇总。
+     * 当前全部到期收件人的合计数量（发送队列的真实积压量）。
      */
     public function pendingCount(): int
     {
-        return ($this->inactive->isEnabled() ? $this->inactive->pendingCount() : 0)
-            + ($this->digest->isEnabled() ? $this->digest->pendingCount() : 0);
+        $states = $this->states();
+
+        return $states['inactive']['pending'] + $states['digest']['pending'];
     }
 }

@@ -110,6 +110,7 @@ class StatusController implements RequestHandlerInterface
                 'remaining' => $remaining,
                 'pending' => $totalPending,
                 'intervalSeconds' => $interval,
+                'limits' => $this->rateLimiter->limits(),
             ],
         ]);
     }

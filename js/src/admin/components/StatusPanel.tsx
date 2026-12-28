@@ -30,6 +30,11 @@ interface StatusPayload {
     remaining: number | null;
     pending: number;
     intervalSeconds: number | null;
+    limits: {
+      minute: number;
+      hour: number;
+      day: number;
+    };
   };
 }
 
@@ -99,6 +104,10 @@ export default class StatusPanel extends Component {
     return seconds >= 60
       ? trans('pace_minutes', { value: (seconds / 60).toFixed(1) })
       : trans('pace_seconds', { value: seconds });
+  }
+
+  private limitLabel(value: number): Mithril.Children {
+    return value > 0 ? trans('limit_count', { count: value }) : trans('limit_unlimited');
   }
 
   private campaignRow(scope: CampaignChoice, state: CampaignState): Mithril.Children {
@@ -198,7 +207,9 @@ export default class StatusPanel extends Component {
                   {data.guard.active ? trans('protection_cooldown') : trans('protection_ok')}
                 </span>
                 <span className="RetentionMailReports-count">
-                  {data.rate.remaining === null ? trans('rate_unlimited') : trans('rate_remaining', { count: data.rate.remaining })}
+                  {data.rate.remaining === null
+                    ? trans(data.guard.active ? 'rate_unlimited_paused' : 'rate_unlimited')
+                    : trans(data.guard.active ? 'rate_remaining_paused' : 'rate_remaining', { count: data.rate.remaining })}
                 </span>
               </div>
 
@@ -217,6 +228,14 @@ export default class StatusPanel extends Component {
               ) : (
                 <p className="helpText">{trans('protection_help')}</p>
               )}
+
+              <p className="helpText">
+                {trans('rate_limits', {
+                  minute: this.limitLabel(data.rate.limits.minute),
+                  hour: this.limitLabel(data.rate.limits.hour),
+                  day: this.limitLabel(data.rate.limits.day),
+                })}
+              </p>
 
               <div className="RetentionMailStatus-history">
                 <p className="helpText">

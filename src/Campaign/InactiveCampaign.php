@@ -83,9 +83,9 @@ class InactiveCampaign extends AbstractCampaign
         $templates = $this->templatesByLocale[$locale] ?? $this->loadTemplatesFor($locale);
 
         return new MailPayload(
-            $this->renderer->renderSubject($templates['subject'], $placeholders),
+            $this->renderer->renderText($templates['subject'], $placeholders),
             $this->renderer->renderHtml($templates['body'], $placeholders),
-            $this->renderer->renderSubject($templates['text'], $placeholders),
+            $this->renderer->renderText($templates['text'], $placeholders),
             $placeholders['{unsubscribe_url}'],
         );
     }

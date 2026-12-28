@@ -163,7 +163,10 @@ class TemplateRenderer
         return 1.05 / ($luminance + 0.05);
     }
 
-    public function renderSubject(string $template, array $placeholders): string
+    /**
+     * 主题与纯文本正文：占位符原样替换，不做 HTML 转义。
+     */
+    public function renderText(string $template, array $placeholders): string
     {
         return strtr($template, $placeholders);
     }

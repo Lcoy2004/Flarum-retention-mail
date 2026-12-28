@@ -48,6 +48,8 @@ class DigestCampaign extends AbstractCampaign
 
     private ?int $maxDiscussions = null;
 
+    private ?bool $defaultOptIn = null;
+
     /**
      * 启用区块的哈希索引：逐封渲染时 O(1) 判断，避免每人多次 in_array。
      *
@@ -319,6 +321,6 @@ class DigestCampaign extends AbstractCampaign
 
     private function defaultOptIn(): bool
     {
-        return (bool) $this->settings->get(self::PREFIX.'default_opt_in');
+        return $this->defaultOptIn ??= (bool) $this->settings->get(self::PREFIX.'default_opt_in');
     }
 }

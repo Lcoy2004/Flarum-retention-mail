@@ -75,6 +75,12 @@ summarising the forum:
   is honoured across runs, and a pass stops gracefully after a 540-second
   budget (inside the 900-second job timeout and 600-second lock TTL); leftover
   recipients continue on the next scheduled slot.
+- **Serialised queue with per-campaign dedupe**: each campaign has a short-lived
+  queue marker; while a pass is queued or running, the next 5-minute slot skips
+  enqueueing a duplicate instead of building a backlog of ready jobs. A global
+  executor lock also keeps only one pass active even with multiple workers, so
+  the two campaigns never send in parallel. Combined with the cross-run
+  interval check, two queued jobs cannot fire back-to-back mails.
 - Every delivered mail writes its log row and dedup timestamp in one
   transaction the moment it is sent. Transient failures are retried with
   exponential backoff (1 s, 2 s); permanent recipient failures (unknown
@@ -82,16 +88,20 @@ summarising the forum:
   failures abort the pass instead of burning through the whole list.
 - **SMTP lock protection**: account-level failures — authentication errors or
   a locked mailbox (535/530, "login failed", "账号已被锁定"…), provider rate
-  limits or blocks ("too many", "频繁", rate/quota wording), content-audit
-  rejections ("554 Reject by content spam", "DT:SPM"…) and an invalid
-  dedicated-SMTP setup — stop the pass immediately and set a persisted global
-  cooldown (2 h for auth, 1 h for rate limits/content rejections, 30 min for
-  repeated delivery failures, 1 h for invalid SMTP config; doubled on every
-  consecutive trip, capped at 24 h). During the cooldown no slot enqueues or sends anything, so
-  a temporary provider lock gets time to clear instead of being extended by
-  retries; the first successful send after expiry resets the escalation.
-  Generic 450/451 greylisting and temporary rejections stay transient and are
-  retried; only explicit rate-limit/content/config signals trip the guard.
+  limits or behaviour-spam blocks (450/454/554 "too many", "too frequently
+  sending", "Reject by behaviour spam", "频繁"), content-audit rejections
+  ("554 Reject by content spam", "DT:SPM"…) and an invalid dedicated-SMTP
+  setup — stop the pass immediately and set a persisted global cooldown
+  (2 h for auth, 4 h for rate limits / behaviour-spam blocks, 1 h for content
+  rejections, 30 min for repeated delivery failures, 1 h for invalid SMTP
+  config; doubled on every consecutive trip, capped at 24 h). During the
+  cooldown no slot enqueues or sends anything, so a temporary provider lock
+  gets time to clear instead of being extended by retries; the first
+  successful send after expiry resets the escalation. The status panel shows
+  the configured local minute/hour/day limits and marks the local window as
+  paused while the guard is active. Generic 450/451 greylisting and temporary
+  rejections stay transient and are retried; only explicit
+  rate-limit/content/config signals trip the guard.
   After fixing credentials/templates/unlocking the mailbox, run
   `php flarum retention-mail:process --reset-cooldown` to resume at once.
 - **Dedicated SMTP (optional)**: switch on `Use dedicated SMTP` to give
@@ -236,8 +246,9 @@ touching anything.
 - **共享配额**：分钟/小时/天三档滚动窗口，均由发送日志表实时聚合，0 = 不限（每日上限默认 500）；两个任务同分钟触发时合并计数，不会叠加超限。
 - **节奏与后台设置严格匹配，不在每次触发时突发**：单封最小间隔取「批间暂停 ÷ 每批数量」「60 ÷ 每分钟上限」「3600 ÷ 每小时上限」「86400 ÷ 每天上限」中的最大值。设置每日上限后，当天配额会被均匀铺开到全天（例如 500 封/天 ≈ 约 2.88 分钟一封），而不是每次调度触发就把可用额度集中打完，从源头避免撞到服务商日限额。间隔在目标值上下 ±15% 抖动且不低于硬安全间隔；同时参考上一封成功发送时间跨触发延续间隔。单次运行最多 540 秒（小于任务超时 900 秒与锁 TTL 600 秒），到点有序收尾，剩余收件人由下个 5 分钟槽位继续。
 - 执行流程：全局 cache lock 防并发 → 按日志核算剩余配额 → 取一批收件人 → 逐封按安全间隔节奏发送，送达后**同一事务**写入发送日志与活动去重时间戳 → 轮内按本地扣除额度 → 配额、预算或收件人耗尽退出，剩余下个周期继续。
+- **队列串行且按活动去重**：每个活动入队前写入带 TTL 的缓存标记，任务排队或执行期间后续每 5 分钟槽位直接跳过，不再重复入队堆积；任务结束（或异常退出后标记过期）自动放行下一轮。全局执行锁保证即使有多个 worker 也只有一个发送轮次在运行，两个活动不会并行发信；跨轮次参考上一封发送时间，队列里相邻任务也不会连续发两封。
 - 失败处理：临时性投递故障按指数退避重试（1 秒、2 秒，至多 3 次）；收件人不存在/550 类永久错误只失败一次、不重试；连续 5 位失败（SMTP 不可达、模板损坏等系统性故障）立即中止本轮，不把整份名单逐个重试并写成失败日志。450/451 灰名单与临时拒绝仍按瞬时错误重试，只有明确的限流/内容/配置信号才触发全局保护。
-- **SMTP 被锁保护**：识别账号级故障——认证失败/账号被锁（535/530、"登录失败"、"账号已被锁定"等）、服务商限流/拒收（"too many"、"频率"等限流文案）、内容审核拒收（"554 Reject by content spam"、"DT:SPM"等）、发件人/中继配置被拒以及独立 SMTP 配置无效——立即中止本轮并写入持久化的全局冷却（认证类 2 小时、限流/内容拒收类 1 小时、连续投递失败 30 分钟、配置错误 1 小时；连续触发按 ×2 指数升级，封顶 24 小时）。冷却期内任何槽位都不入队、不连接 SMTP，给服务商临时锁定留出自动解除的时间，而不是反复重试把它拖成长期封禁；冷却结束后第一封成功送达即清零升级计数。修复 SMTP 凭据/模板内容或手动解锁后，可执行 `php flarum retention-mail:process --reset-cooldown` 立即恢复。默认模板不使用隐藏 preheader 等易触发内容审核的结构，纯文本版与 HTML 版都包含收信原因与退订方式。
+- **SMTP 被锁保护**：识别账号级故障——认证失败/账号被锁（535/530、"登录失败"、"账号已被锁定"等）、服务商限流/行为反垃圾拦截（450/454/554 的 "too many"、"too frequently sending"、"Reject by behaviour spam"、"频率"等）、内容审核拒收（"554 Reject by content spam"、"DT:SPM"等）、发件人/中继配置被拒以及独立 SMTP 配置无效——立即中止本轮并写入持久化的全局冷却（认证类 2 小时、限流/行为反垃圾类 4 小时、内容拒收 1 小时、连续投递失败 30 分钟、配置错误 1 小时；连续触发按 ×2 指数升级，封顶 24 小时）。冷却期内任何槽位都不入队、不连接 SMTP，给服务商临时锁定留出自动解除的时间，而不是反复重试把它拖成长期封禁；冷却结束后第一封成功送达即清零升级计数。后台面板会同时展示本地每分钟/每小时/每天上限，并在冷却期间明确标注本地配额暂停使用。修复 SMTP 凭据/模板内容或手动解锁后，可执行 `php flarum retention-mail:process --reset-cooldown` 立即恢复。默认模板不使用隐藏 preheader 等易触发内容审核的结构，纯文本版与 HTML 版都包含收信原因与退订方式。
 - **独立 SMTP（可选）**：开启「使用独立 SMTP 发送留存邮件」后，召回与周报改走单独配置的 SMTP 账号（服务器、端口、tls/ssl/none、用户名、密码/授权码、发件人邮箱与名称、是否校验证书），使用独立的 Symfony 传输与 Flarum Mailer 实例，不碰 Flarum 核心 `mailer` 单例——注册验证、密码重置等核心邮件仍走站点原来的邮箱，不与留存邮件共用账号。开启后若配置缺失或非法会立即报错并进入配置冷却，不会静默回退到 Flarum 默认邮箱；服务器地址、端口、发件人邮箱与邮件头均经过校验，证书校验默认开启，连接超时 15 秒。未开启时沿用 Flarum mailer，遵循站点邮件格式设置。
 - 其他保护：执行锁按时间续期（不逐封访问缓存）；队列任务失败/超时后延迟 60 秒重试；每轮产出写入应用日志。
 
