@@ -172,7 +172,10 @@ class DigestRenderer
     private function buildChrome(string $locale, array $data): array
     {
         $lang = $this->escape(str_replace('_', '-', $locale));
-        $range = $data['sendPoint']->copy()->subDays(7)->format('Y-m-d').' – '.$data['sendPoint']->format('Y-m-d');
+        $range = $this->t('date_range', [
+            'from' => $data['sendPoint']->copy()->subDays(7)->format($this->dateFormat()),
+            'to' => $data['sendPoint']->format($this->dateFormat()),
+        ]);
         $greeting = $this->escape($this->t('greeting'));
         $header = $this->escape($this->t('digest_header', ['range' => $range]));
         // 「为什么收到这封邮件」是群发邮件的规范要求，也让人更愿意相信它。
@@ -241,7 +244,7 @@ class DigestRenderer
                                 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
                                     <tr>
                                         <td style="background-color:{theme_color_contrast};border-radius:5px;">
-                                            <a href="{login_url}" style="display:inline-block;padding:12px 24px;font-size:15px;line-height:1.2;font-weight:600;color:#ffffff;text-decoration:none;">{$visit}</a>
+                                            <a href="{forum_url}" style="display:inline-block;padding:12px 24px;font-size:15px;line-height:1.2;font-weight:600;color:#ffffff;text-decoration:none;">{$visit}</a>
                                         </td>
                                     </tr>
                                 </table>
@@ -288,7 +291,7 @@ class DigestRenderer
         $counts = $data['stats'];
         $statsLines = $counts === null ? [] : [
             '',
-            strtoupper($this->t('section_stats')),
+            mb_strtoupper($this->t('section_stats')),
             '',
             sprintf(
                 '%s %d | %s %d | %s %d | %s %d',
@@ -380,7 +383,7 @@ class DigestRenderer
 
         if ($personal['interactions'] !== null) {
             $lines[] = '';
-            $lines[] = strtoupper($this->t('section_interactions'));
+            $lines[] = mb_strtoupper($this->t('section_interactions'));
             $lines[] = '';
             $lines[] = sprintf(
                 '%s %d | %s %d',
@@ -404,25 +407,23 @@ class DigestRenderer
     private function discussionLines(Collection $discussions, string $label, ?string $emptyLabel = null): array
     {
         if ($discussions->isEmpty()) {
-            return ['', strtoupper($label), '', '- '.($emptyLabel ?? $this->t('empty_discussions'))];
+            return ['', mb_strtoupper($label), '', '- '.($emptyLabel ?? $this->t('empty_discussions'))];
         }
 
         $trans = $this->t(...);
         $by = $trans('by');
-        $replies = $trans('replies');
         $deletedUser = $trans('deleted_user');
 
-        $block = ['', strtoupper($label), ''];
+        $block = ['', mb_strtoupper($label), ''];
 
         foreach ($discussions as $discussion) {
             $block[] = sprintf(
-                '- %s (%s %s, %d %s)',
+                '- %s (%s %s, %s)',
                 $discussion->title,
                 $by,
                 $discussion->user->display_name ?? $deletedUser,
                 // comment_count includes the opening post; replies exclude it.
-                max(0, (int) $discussion->comment_count - 1),
-                $replies
+                $trans('reply_count', ['count' => max(0, (int) $discussion->comment_count - 1)])
             );
         }
 
@@ -440,7 +441,6 @@ class DigestRenderer
 
         $trans = $this->t(...);
         $by = htmlspecialchars($trans('by'), ENT_QUOTES, 'UTF-8');
-        $replies = htmlspecialchars($trans('replies'), ENT_QUOTES, 'UTF-8');
         $deletedUser = $trans('deleted_user');
 
         $rows = '';
@@ -452,15 +452,14 @@ class DigestRenderer
             $rows .= sprintf(
                 '<tr><td style="padding:12px 0;border-bottom:1px solid #f2f3f5;">'.
                     '<a href="%s" style="color:{theme_color};font-size:16px;font-weight:500;line-height:1.45;text-decoration:none;">%s</a>'.
-                    '<div style="margin-top:3px;font-size:13px;line-height:1.5;color:#6b7280;">%s %s &middot; %d %s</div>'.
+                    '<div style="margin-top:3px;font-size:13px;line-height:1.5;color:#6b7280;">%s %s &middot; %s</div>'.
                 '</td></tr>'."\n",
                 htmlspecialchars($this->content->discussionUrl($discussion), ENT_QUOTES, 'UTF-8'),
                 htmlspecialchars((string) $discussion->title, ENT_QUOTES, 'UTF-8'),
                 $by,
                 htmlspecialchars((string) $author, ENT_QUOTES, 'UTF-8'),
                 // comment_count includes the opening post; replies exclude it.
-                max(0, (int) $discussion->comment_count - 1),
-                $replies
+                htmlspecialchars($trans('reply_count', ['count' => max(0, (int) $discussion->comment_count - 1)]), ENT_QUOTES, 'UTF-8')
             );
         }
 
@@ -529,6 +528,18 @@ class DigestRenderer
     private function t(string $key, array $params = []): string
     {
         return (string) $this->translator->trans('lcoy-retention-mail.mail.digest.'.$key, $params);
+    }
+
+    /**
+     * PHP date format for the digest range, taken from the locale so each
+     * language can use its own convention (Y-m-d, d/m/Y, ...).
+     */
+    private function dateFormat(): string
+    {
+        $format = $this->t('date_format');
+
+        // A missing key comes back as the key itself; fall back to ISO.
+        return str_starts_with($format, 'lcoy-retention-mail.') || $format === '' ? 'Y-m-d' : $format;
     }
 
     private function escape(string $value): string

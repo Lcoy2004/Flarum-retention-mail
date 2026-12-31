@@ -269,6 +269,8 @@ lcoy-retention-mail:
       footer_default: '<p style="margin:0;">See you on the forum!</p>'
       footer_reason: "You are receiving this because you subscribed to the weekly digest from {forum_title}."
       digest_header: "Weekly digest · {range}"
+      date_format: Y-m-d
+      date_range: "{from} – {to}"
       greeting: "Hi {username},"
       section_followed_discussions: Followed discussions
       section_active_discussions: Active discussions
@@ -279,7 +281,7 @@ lcoy-retention-mail:
       empty_followed: No new replies in the discussions you follow this week.
       empty_discussions: Nothing to show this week.
       by: by
-      replies: replies
+      reply_count: "{count, plural, one {# reply} other {# replies}}"
       deleted_user: a deleted user
       stat_discussions: New discussions
       stat_replies: New replies
