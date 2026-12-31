@@ -1,0 +1,41 @@
+lcoy-retention-mail:
+  mail:
+    inactive:
+      subject_default: "Sentimos sua falta no {forum_title}!"
+    digest:
+      subject_default: "Seu resumo semanal do {forum_title}"
+      intro_default: '<p style="margin:0 0 14px;">Veja o que aconteceu no {forum_title} na última semana.</p>'
+      footer_default: '<p style="margin:0;">Até a próxima no fórum!</p>'
+      footer_reason: "Você recebe este e-mail porque assinou o resumo semanal do {forum_title}."
+      digest_header: "Resumo da semana · {range}"
+      date_format: d/m/Y
+      date_range: "{from} a {to}"
+      greeting: "Olá, {username},"
+      section_followed_discussions: Discussões que você segue
+      section_active_discussions: Discussões em alta
+      section_interactions: Sua semana em números
+      section_stats: A semana em números
+      stat_likes_received: Curtidas recebidas
+      stat_new_followers: Novos seguidores
+      empty_followed: Nenhuma resposta nova nas discussões que você segue esta semana.
+      empty_discussions: Nada para mostrar esta semana.
+      by: por
+      reply_count: "{count, plural, one {# resposta} other {# respostas}}"
+      deleted_user: um usuário excluído
+      stat_discussions: Novas discussões
+      stat_replies: Novas respostas
+      stat_members: Novos membros
+      stat_active_users: Membros ativos
+      unsubscribe_link: Cancelar o resumo semanal
+      visit_link: Abrir o fórum
+    unsubscribe:
+      title: Cancelar inscrição
+      campaign_inactive: os e-mails de reativação
+      campaign_digest: o resumo semanal
+      confirm_message: 'Você pediu para cancelar {campaign} enviado por {forumTitle}.'
+      immediate_helptext: O cancelamento acontece assim que você confirmar.
+      confirm_button: Confirmar cancelamento
+      done_title: Inscrição cancelada
+      done_message: "Você não vai mais receber {campaign}. Se quiser voltar a receber, [atualize suas preferências]({settingsLink})."
+      invalid_title: Link inválido
+      invalid_message: "Este link de cancelamento é inválido ou expirou. Para mudar suas preferências de e-mail, [acesse suas configurações]({settingsLink})."

@@ -269,6 +269,8 @@ lcoy-retention-mail:
       footer_default: '<p style="margin:0;">我们论坛见！</p>'
       footer_reason: "你收到这封邮件，是因为你订阅了 {forum_title} 的每周周报。"
       digest_header: "每周周报 · {range}"
+      date_format: Y-m-d
+      date_range: "{from} – {to}"
       greeting: "{username}，你好："
       section_followed_discussions: 关注的主题
       section_active_discussions: 活跃讨论
@@ -279,7 +281,7 @@ lcoy-retention-mail:
       empty_followed: 你关注的主题本周没有新回复。
       empty_discussions: 本周暂无内容。
       by: 由
-      replies: 条回复
+      reply_count: "{count} 条回复"
       deleted_user: 已注销用户
       stat_discussions: 新讨论
       stat_replies: 新回复
